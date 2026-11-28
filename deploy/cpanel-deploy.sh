@@ -1,11 +1,13 @@
 #!/bin/bash
-# بيتنفذ من .cpanel.yml على السيرفر: بينسخ الموقع من ريبو cPanel لـ public_html.
+# بيتنفذ على السيرفر من GitHub Actions (عن طريق SSH): بينسخ الموقع من ~/.qatarat-deploy لـ public_html.
 #
 # - قاعدة البيانات (storage/database.sqlite) والصور المرفوعة (public/uploads) مش في الريبو،
 #   والسكريبت ده مبيمسحش أي حاجة، فهمّا مبيتلمسوش.
 # - ملف public_html/.htaccess مبيتكتبش فوقه: قواعد الموقع بتتحط جوه بلوك معلَّم،
 #   وأي حاجة تانية cPanel كاتبها (زي إصدار PHP من MultiPHP Manager) بتفضل زي ما هي.
 set -euo pipefail
+# ملفات PHP لازم متبقاش قابلة للكتابة للجروب، وإلا بعض استضافات cPanel بترجّع 500
+umask 022
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOYPATH="${DEPLOYPATH:-${HOME:-/home/$(id -un)}/public_html}"

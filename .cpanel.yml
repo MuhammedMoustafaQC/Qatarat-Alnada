@@ -1,6 +1,0 @@
----
-# نشر الموقع من ريبو cPanel (~/repositories/Qatarat-Alnada) إلى public_html.
-# الأوامر بتتنفذ من جذر الريبو على السيرفر. التفاصيل في deploy/cpanel-deploy.sh
-deployment:
-  tasks:
-    - /bin/bash deploy/cpanel-deploy.sh

@@ -46,13 +46,14 @@ php -S localhost:8000 -t public public/index.php
 
 ---
 
-## النشر التلقائي من GitHub إلى cPanel
+## النشر التلقائي من GitHub إلى cPanel (SSH)
 
-أي push على `master` بيتنشر على الموقع الحقيقي لوحده. المسار كالتالي:
+أي push على `master` بيتنشر على الموقع الحقيقي لوحده. ده بيتم عن طريق GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بالخطوات دي:
 
-1. GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بيكلم cPanel API.
-2. cPanel بيسحب `master` في الريبو بتاعه.
-3. cPanel بينفذ [.cpanel.yml](.cpanel.yml)، اللي بيشغّل [deploy/cpanel-deploy.sh](deploy/cpanel-deploy.sh). السكريبت ده بينسخ `app` و`views` و`public` لـ `public_html`.
+1. بيتأكد إن ملفات PHP مفيهاش أخطاء كتابة. لو فيه خطأ، النشر بيقف قبل ما يلمس السيرفر.
+2. بيرفع نسخة من الريبو على السيرفر بـ SSH في فولدر `~/.qatarat-deploy`، وده برّه `public_html`.
+3. بيشغّل [deploy/cpanel-deploy.sh](deploy/cpanel-deploy.sh) على السيرفر، وهو اللي بينسخ `app` و`views` و`public` لـ `public_html`.
+4. لو `SITE_URL` متحدد، بيفتح الموقع ويتأكد إن الصفحات شغالة وإن قاعدة البيانات وملفات الكود مقفولة قدام الزوار.
 
 حاجات النشر مبيلمسهاش:
 - قاعدة البيانات والصور المرفوعة.
@@ -62,35 +63,27 @@ php -S localhost:8000 -t public public/index.php
 
 **1. PHP:** من **MultiPHP Manager** اختار PHP 8.1 أو أحدث، واتأكد إن إضافة `pdo_sqlite` شغالة.
 
-**2. الريبو على cPanel:** من **Git™ Version Control** دوس **Create** واملا البيانات دي:
+**2. SSH:** اتأكد إن **SSH Access** شغال في الاستضافة. بعض الشركات بتفعّله بطلب للدعم الفني.
 
-| الخانة | القيمة |
-|---|---|
-| Clone a Repository | ✅ |
-| Clone URL | `https://github.com/MuhammedMoustafaQC/Qatarat-Alnada.git` |
-| Repository Path | `repositories/Qatarat-Alnada` |
-| Repository Name | `Qatarat-Alnada` |
+**3. مفتاح النشر:** من **SSH Access ← Manage SSH Keys ← Import Key**:
+- الصق المفتاح العام بتاع النشر (`qatarat_deploy.pub`) في خانة Public Key، وسيب خانة Private Key فاضية.
+- بعد كده من **Manage** دوس **Authorize**. لو مدوستش Authorize، المفتاح مش هيشتغل.
 
-**3. أول نشر يدوي:** من **Manage ← Pull or Deploy** دوس **Deploy HEAD Commit**، وافتح الموقع واتأكد إنه شغال.
-
-**4. API Token:** من **Security ← Manage API Tokens** اعمل توكن جديد (مثلاً `github-deploy`) وانسخه.
-
-**5. الـ Secrets على GitHub:** من **Settings ← Secrets and variables ← Actions** ضيف الأربعة دول:
+**4. الـ Secrets على GitHub:** من **Settings ← Secrets and variables ← Actions**:
 
 | Secret | القيمة |
 |---|---|
-| `CPANEL_HOST` | السيرفر اللي بتدخل منه cPanel، من غير `https://` ومن غير `:2083` (مثلاً `server123.example.com`) |
-| `CPANEL_USER` | يوزر cPanel |
-| `CPANEL_TOKEN` | التوكن من الخطوة 4 |
-| `CPANEL_REPO_ROOT` | مسار الريبو زي ما بيظهر في Git Version Control (مثلاً `/home/USER/repositories/Qatarat-Alnada`) |
+| `SSH_HOST` | اسم السيرفر أو الـ IP، من غير بورت |
+| `SSH_USER` | يوزر cPanel |
+| `SSH_KEY` | المفتاح الخاص (`qatarat_deploy`) |
+| `SSH_KNOWN_HOSTS` | بصمة السيرفر: `ssh-keyscan -p PORT HOST` |
+| `SSH_PORT` | اختياري، لو البورت مش `22` |
 
-لو بورت cPanel مش `2083`، ضيف **Variable** اسمه `CPANEL_PORT`.
+وضيف **Variable** اسمه `SITE_URL` (مثلاً `https://example.com`) عشان الفحص بعد النشر يشتغل.
 
-**6. التجربة:** من **Actions ← Deploy to cPanel ← Run workflow**. لو الـ secrets ناقصة، الـ workflow بيتخطى النشر ويطلع تحذير بس، من غير ما يفشل.
+**5. التجربة:** من **Actions ← Deploy to cPanel ← Run workflow**. لو فيه secrets ناقصة، الـ workflow بيتخطى النشر ويطلع تحذير بس.
 
-> ملاحظات:
-> - النشر بينسخ الملفات بس ومبيمسحش. لو مسحت ملف من الريبو، امسحه بإيدك من `public_html`.
-> - cPanel بيسحب بـ `--ff-only`، فمتعملش force push على `master` بعد الإعداد. لو اتعمل، الريبو على cPanel محتاج يتعمل من جديد.
+> ملاحظة: النشر بينسخ الملفات بس ومبيمسحش. لو مسحت ملف من الريبو، امسحه بإيدك من `public_html`.
 
 ## الرفع اليدوي على استضافة (من غير Git)
 

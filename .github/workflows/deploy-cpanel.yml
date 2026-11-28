@@ -1,6 +1,15 @@
 name: Deploy to cPanel
 
-# كل push على master: cPanel يسحب آخر نسخة من GitHub وينفذ .cpanel.yml (ينسخ الموقع لـ public_html)
+# كل push على master (وزرار "Run workflow") بيرفع الموقع على سيرفر cPanel بـ SSH وينشره في public_html.
+# الـ Secrets المطلوبة (Settings → Secrets and variables → Actions):
+#   SSH_HOST         اسم السيرفر أو الـ IP (من غير بورت)
+#   SSH_USER         يوزر cPanel
+#   SSH_KEY          المفتاح الخاص؛ المفتاح العام بتاعه لازم يكون متعمله Authorize في cPanel → SSH Access
+#   SSH_KNOWN_HOSTS  بصمة السيرفر (ناتج ssh-keyscan)؛ بتمنع الاتصال بسيرفر مزيف
+#   SSH_PORT         اختياري، الافتراضي 22
+# Variable اختياري: SITE_URL (مثلاً https://example.com) عشان يتأكد إن الموقع شغال بعد النشر.
+# شغل السيرفر نفسه في deploy/cpanel-deploy.sh.
+
 on:
   push:
     branches: [master]
@@ -15,84 +24,93 @@ permissions:
 
 jobs:
   deploy:
-    name: Pull master on cPanel and deploy
+    name: Upload over SSH and deploy to public_html
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
-      CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
-      CPANEL_USER: ${{ secrets.CPANEL_USER }}
-      CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
-      CPANEL_REPO_ROOT: ${{ secrets.CPANEL_REPO_ROOT }}
-      CPANEL_PORT: ${{ vars.CPANEL_PORT || '2083' }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      SITE_URL: ${{ vars.SITE_URL }}
     steps:
-      - name: Check cPanel secrets
+      - name: Check secrets
         id: check
         run: |
           missing=""
-          for v in CPANEL_HOST CPANEL_USER CPANEL_TOKEN CPANEL_REPO_ROOT; do
+          for v in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
-            echo "::warning title=cPanel deploy skipped::Missing secrets:$missing (Settings > Secrets and variables > Actions)."
+            echo "::warning title=Deploy skipped::Missing secrets:$missing (Settings > Secrets and variables > Actions)."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Pull master on the server and deploy
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      # خطأ في كتابة PHP يوقف النشر قبل ما يلمس السيرفر
+      - name: PHP syntax check
+        if: steps.check.outputs.ready == 'true'
+        run: find app views public -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Set up SSH
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload and deploy
         if: steps.check.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          base="https://${CPANEL_HOST}:${CPANEL_PORT}/execute"
+          ssh_opts=(-i ~/.ssh/deploy_key -p "$SSH_PORT"
+                    -o BatchMode=yes -o IdentitiesOnly=yes
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+                    -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+          target="$SSH_USER@$SSH_HOST"
 
-          # Calls a cPanel UAPI function; prints the JSON result, fails on HTTP errors or status != 1.
-          uapi() {
-            local fn="$1"; shift
-            local body
-            if ! body=$(curl -sS --fail-with-body --max-time 120 --get "$base/$fn" \
-                 -H "Authorization: cpanel ${CPANEL_USER}:${CPANEL_TOKEN}" "$@"); then
-              echo "::error::Request to $fn failed: $(printf '%s' "$body" | head -c 1000)" >&2
-              return 1
-            fi
-            body=$(jq -c '.result // .' <<<"$body")
-            if [ "$(jq -r '.status // 0' <<<"$body")" != "1" ]; then
-              echo "::error::$fn failed: $(jq -c '.errors' <<<"$body")" >&2
-              return 1
-            fi
-            printf '%s' "$body"
-          }
+          echo "1) Uploading ${GITHUB_SHA:0:7} to ~/.qatarat-deploy on the server ..."
+          git -c tar.umask=0022 archive --format=tar HEAD | ssh "${ssh_opts[@]}" "$target" \
+            'set -e; umask 022; rm -rf ~/.qatarat-deploy.new; mkdir ~/.qatarat-deploy.new; tar -xf - -C ~/.qatarat-deploy.new; rm -rf ~/.qatarat-deploy; mv ~/.qatarat-deploy.new ~/.qatarat-deploy'
 
-          echo "1) Pulling master from GitHub into ${CPANEL_REPO_ROOT} ..."
-          upd=$(uapi VersionControl/update \
-                  --data-urlencode "repository_root=${CPANEL_REPO_ROOT}" \
-                  --data-urlencode "branch=master")
-          server_sha=$(jq -r '.data.last_update.identifier // ""' <<<"$upd")
-          echo "   Server HEAD: ${server_sha:0:7} $(jq -r '.data.last_update.message // "" | split("\n")[0] // ""' <<<"$upd")"
-          if [ "$server_sha" != "$GITHUB_SHA" ]; then
-            echo "::warning::Server HEAD (${server_sha:0:7}) is not this run's commit (${GITHUB_SHA:0:7}). If it stays behind, check the repository in cPanel > Git Version Control."
-          fi
+          echo "2) Deploying into ~/public_html ..."
+          ssh "${ssh_opts[@]}" "$target" 'bash ~/.qatarat-deploy/deploy/cpanel-deploy.sh'
 
-          echo "2) Starting deployment (.cpanel.yml) ..."
-          dep=$(uapi VersionControlDeployment/create \
-                  --data-urlencode "repository_root=${CPANEL_REPO_ROOT}")
-          deploy_id=$(jq -r '.data.deploy_id' <<<"$dep")
-          log_path=$(jq -r '.data.log_path // ""' <<<"$dep")
-          echo "   deploy_id=${deploy_id}  log=${log_path}"
+      - name: Check the live site
+        if: steps.check.outputs.ready == 'true' && env.SITE_URL != ''
+        run: |
+          set -uo pipefail
+          base="${SITE_URL%/}"
+          failed=0
+          fetch() { curl -sS -L -o body.html -w '%{http_code}' --max-time 30 "$base$1" || echo 000; }
 
-          echo "3) Waiting for the deployment to finish ..."
-          for _ in $(seq 1 48); do
-            sleep 5
-            st=$(uapi VersionControlDeployment/retrieve)
-            ts=$(jq -c --arg id "$deploy_id" \
-                   '[.data[]? | select((.deploy_id | tostring) == $id)][0].timestamps // {}' <<<"$st")
-            if jq -e '.succeeded' <<<"$ts" >/dev/null; then
-              echo "Deployed successfully."
-              exit 0
-            fi
-            if jq -e '.failed or .canceled' <<<"$ts" >/dev/null; then
-              echo "::error::Deployment failed on the server. Open ${log_path} in cPanel File Manager to see why."
-              exit 1
+          for path in / /admin/login; do
+            code=$(fetch "$path")
+            if [ "$code" != "200" ] || grep -qiE 'fatal error|parse error|uncaught' body.html; then
+              echo "::error::$path returned $code or a PHP error"; failed=1
+            else
+              echo "OK  $path -> $code"
             fi
           done
-          echo "::error::Timed out waiting for deployment ${deploy_id}. Check ${log_path} on the server."
-          exit 1
+
+          # الملفات دي لازم تكون مقفولة؛ لو فتحت يبقى قاعدة البيانات أو الكود مكشوفين
+          for path in /storage/database.sqlite /app/config.php /views/site/home.php /.htaccess; do
+            code=$(fetch "$path")
+            if [ "$code" = "200" ]; then
+              echo "::error::$path is publicly readable (HTTP 200). Fix the .htaccess rules on the server now."; failed=1
+            else
+              echo "OK  $path blocked -> $code"
+            fi
+          done
+          exit $failed
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
