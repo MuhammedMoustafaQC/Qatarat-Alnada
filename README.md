@@ -46,7 +46,51 @@ php -S localhost:8000 -t public public/index.php
 
 ---
 
-## الرفع على استضافة
+## النشر التلقائي من GitHub إلى cPanel
+
+أي push على `master` بيتنشر على الموقع الحقيقي لوحده. المسار كالتالي:
+
+1. GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بيكلم cPanel API.
+2. cPanel بيسحب `master` في الريبو بتاعه.
+3. cPanel بينفذ [.cpanel.yml](.cpanel.yml)، اللي بينسخ `app` و`views` و`public` و`.htaccess` لـ `public_html`.
+
+قاعدة البيانات والصور المرفوعة مبتتلمسش في النشر.
+
+### الإعداد لأول مرة
+
+**1. PHP:** من **MultiPHP Manager** اختار PHP 8.1 أو أحدث، واتأكد إن إضافة `pdo_sqlite` شغالة.
+
+**2. الريبو على cPanel:** من **Git™ Version Control** دوس **Create** واملا البيانات دي:
+
+| الخانة | القيمة |
+|---|---|
+| Clone a Repository | ✅ |
+| Clone URL | `https://github.com/MuhammedMoustafaQC/Qatarat-Alnada.git` |
+| Repository Path | `repositories/Qatarat-Alnada` |
+| Repository Name | `Qatarat-Alnada` |
+
+**3. أول نشر يدوي:** من **Manage ← Pull or Deploy** دوس **Deploy HEAD Commit**، وافتح الموقع واتأكد إنه شغال.
+
+**4. API Token:** من **Security ← Manage API Tokens** اعمل توكن جديد (مثلاً `github-deploy`) وانسخه.
+
+**5. الـ Secrets على GitHub:** من **Settings ← Secrets and variables ← Actions** ضيف الأربعة دول:
+
+| Secret | القيمة |
+|---|---|
+| `CPANEL_HOST` | السيرفر اللي بتدخل منه cPanel، من غير `https://` ومن غير `:2083` (مثلاً `server123.example.com`) |
+| `CPANEL_USER` | يوزر cPanel |
+| `CPANEL_TOKEN` | التوكن من الخطوة 4 |
+| `CPANEL_REPO_ROOT` | مسار الريبو زي ما بيظهر في Git Version Control (مثلاً `/home/USER/repositories/Qatarat-Alnada`) |
+
+لو بورت cPanel مش `2083`، ضيف **Variable** اسمه `CPANEL_PORT`.
+
+**6. التجربة:** من **Actions ← Deploy to cPanel ← Run workflow**. لو الـ secrets ناقصة، الـ workflow بيتخطى النشر ويطلع تحذير بس، من غير ما يفشل.
+
+> ملاحظات:
+> - النشر بينسخ الملفات بس ومبيمسحش. لو مسحت ملف من الريبو، امسحه بإيدك من `public_html`.
+> - cPanel بيسحب بـ `--ff-only`، فمتعملش force push على `master` بعد الإعداد. لو اتعمل، الريبو على cPanel محتاج يتعمل من جديد.
+
+## الرفع اليدوي على استضافة (من غير Git)
 
 1. ارفع كل ملفات المشروع.
 2. **الأفضل:** خلّي جذر الموقع (Document Root) يشاور على فولدر `public`.

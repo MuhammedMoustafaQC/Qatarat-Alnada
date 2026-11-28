@@ -1,0 +1,98 @@
+name: Deploy to cPanel
+
+# كل push على master: cPanel يسحب آخر نسخة من GitHub وينفذ .cpanel.yml (ينسخ الموقع لـ public_html)
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: cpanel-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Pull master on cPanel and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+      CPANEL_USER: ${{ secrets.CPANEL_USER }}
+      CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
+      CPANEL_REPO_ROOT: ${{ secrets.CPANEL_REPO_ROOT }}
+      CPANEL_PORT: ${{ vars.CPANEL_PORT || '2083' }}
+    steps:
+      - name: Check cPanel secrets
+        id: check
+        run: |
+          missing=""
+          for v in CPANEL_HOST CPANEL_USER CPANEL_TOKEN CPANEL_REPO_ROOT; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning title=cPanel deploy skipped::Missing secrets:$missing (Settings > Secrets and variables > Actions)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pull master on the server and deploy
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          base="https://${CPANEL_HOST}:${CPANEL_PORT}/execute"
+
+          # Calls a cPanel UAPI function; prints the JSON result, fails on HTTP errors or status != 1.
+          uapi() {
+            local fn="$1"; shift
+            local body
+            if ! body=$(curl -sS --fail-with-body --max-time 120 --get "$base/$fn" \
+                 -H "Authorization: cpanel ${CPANEL_USER}:${CPANEL_TOKEN}" "$@"); then
+              echo "::error::Request to $fn failed: $(printf '%s' "$body" | head -c 1000)" >&2
+              return 1
+            fi
+            body=$(jq -c '.result // .' <<<"$body")
+            if [ "$(jq -r '.status // 0' <<<"$body")" != "1" ]; then
+              echo "::error::$fn failed: $(jq -c '.errors' <<<"$body")" >&2
+              return 1
+            fi
+            printf '%s' "$body"
+          }
+
+          echo "1) Pulling master from GitHub into ${CPANEL_REPO_ROOT} ..."
+          upd=$(uapi VersionControl/update \
+                  --data-urlencode "repository_root=${CPANEL_REPO_ROOT}" \
+                  --data-urlencode "branch=master")
+          server_sha=$(jq -r '.data.last_update.identifier // ""' <<<"$upd")
+          echo "   Server HEAD: ${server_sha:0:7} $(jq -r '.data.last_update.message // "" | split("\n")[0] // ""' <<<"$upd")"
+          if [ "$server_sha" != "$GITHUB_SHA" ]; then
+            echo "::warning::Server HEAD (${server_sha:0:7}) is not this run's commit (${GITHUB_SHA:0:7}). If it stays behind, check the repository in cPanel > Git Version Control."
+          fi
+
+          echo "2) Starting deployment (.cpanel.yml) ..."
+          dep=$(uapi VersionControlDeployment/create \
+                  --data-urlencode "repository_root=${CPANEL_REPO_ROOT}")
+          deploy_id=$(jq -r '.data.deploy_id' <<<"$dep")
+          log_path=$(jq -r '.data.log_path // ""' <<<"$dep")
+          echo "   deploy_id=${deploy_id}  log=${log_path}"
+
+          echo "3) Waiting for the deployment to finish ..."
+          for _ in $(seq 1 48); do
+            sleep 5
+            st=$(uapi VersionControlDeployment/retrieve)
+            ts=$(jq -c --arg id "$deploy_id" \
+                   '[.data[]? | select((.deploy_id | tostring) == $id)][0].timestamps // {}' <<<"$st")
+            if jq -e '.succeeded' <<<"$ts" >/dev/null; then
+              echo "Deployed successfully."
+              exit 0
+            fi
+            if jq -e '.failed or .canceled' <<<"$ts" >/dev/null; then
+              echo "::error::Deployment failed on the server. Open ${log_path} in cPanel File Manager to see why."
+              exit 1
+            fi
+          done
+          echo "::error::Timed out waiting for deployment ${deploy_id}. Check ${log_path} on the server."
+          exit 1
