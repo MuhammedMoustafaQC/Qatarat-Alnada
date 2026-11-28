@@ -99,7 +99,8 @@ jobs:
           printf '%s\n' "lcd $site" \
             "put -R app public_html" "put -R views public_html" \
             "put -R public public_html" "put -R storage public_html" | sftp_batch > "$RUNNER_TEMP/upload.log"
-          echo "   uploaded $(grep -c '^Uploading' "$RUNNER_TEMP/upload.log" || true) files"
+          # sftp في batch mode مبيطبعش سطر لكل ملف، فالعدد من الفولدر المحلي اللي اترفع كله
+          echo "   uploaded $(find "$site" -type f ! -path "$site/.htaccess" | wc -l) files"
 
           # في الآخر: في أول نشر، الموقع مش بيظهر غير بعد ما الكود كله يوصل
           echo "3) Uploading the merged .htaccess ..."
