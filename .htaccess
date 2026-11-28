@@ -1,6 +1,8 @@
 # لو الاستضافة بتخلي جذر الموقع هو الفولدر الرئيسي (public_html) — حوّل كل حاجة لفولدر public
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    # ملفات التحقق بتاعة شهادة SSL (AutoSSL / Let's Encrypt) لازم توصل لفولدر .well-known زي ما هي
+    RewriteRule ^\.well-known/ - [L]
     RewriteRule ^(app|views|storage)(/|$) - [F,L]
     RewriteRule ^(\.git|README\.md|\.gitignore) - [F,L]
     RewriteRule ^$ public/ [L]

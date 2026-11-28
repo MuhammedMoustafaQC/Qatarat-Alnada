@@ -1,6 +1,7 @@
 name: Deploy to cPanel
 
-# كل push على master (وزرار "Run workflow") بيرفع الموقع على سيرفر cPanel بـ SSH وينشره في public_html.
+# كل push على master (وزرار "Run workflow") بيرفع الموقع على سيرفر cPanel بـ SFTP في public_html.
+# (الاستضافة مقفول فيها تشغيل الأوامر بـ SSH، فكل الشغل بيتعمل هنا والسيرفر بيستقبل ملفات بس.)
 # الـ Secrets المطلوبة (Settings → Secrets and variables → Actions):
 #   SSH_HOST         اسم السيرفر أو الـ IP (من غير بورت)
 #   SSH_USER         يوزر cPanel
@@ -8,7 +9,9 @@ name: Deploy to cPanel
 #   SSH_KNOWN_HOSTS  بصمة السيرفر (ناتج ssh-keyscan)؛ بتمنع الاتصال بسيرفر مزيف
 #   SSH_PORT         اختياري، الافتراضي 22
 # Variable اختياري: SITE_URL (مثلاً https://example.com) عشان يتأكد إن الموقع شغال بعد النشر.
-# شغل السيرفر نفسه في deploy/cpanel-deploy.sh.
+#
+# النشر مبيمسحش أي حاجة: قاعدة البيانات (storage/database.sqlite) والصور (public/uploads) بتفضل زي ما هي،
+# وملف public_html/.htaccess بيتدمج (deploy/merge-htaccess.sh) مش بيتكتب فوقه.
 
 on:
   push:
@@ -24,9 +27,9 @@ permissions:
 
 jobs:
   deploy:
-    name: Upload over SSH and deploy to public_html
+    name: Upload over SFTP to public_html
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
@@ -66,22 +69,41 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Upload and deploy
+      - name: Build the upload folder
         if: steps.check.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          ssh_opts=(-i ~/.ssh/deploy_key -p "$SSH_PORT"
-                    -o BatchMode=yes -o IdentitiesOnly=yes
-                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
-                    -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
-          target="$SSH_USER@$SSH_HOST"
+          umask 022
+          mkdir -p "$RUNNER_TEMP/site"
+          git -c tar.umask=0022 archive --format=tar HEAD app views public storage | tar -xf - -C "$RUNNER_TEMP/site"
+          echo "Files to upload: $(find "$RUNNER_TEMP/site" -type f | wc -l)"
 
-          echo "1) Uploading ${GITHUB_SHA:0:7} to ~/.qatarat-deploy on the server ..."
-          git -c tar.umask=0022 archive --format=tar HEAD | ssh "${ssh_opts[@]}" "$target" \
-            'set -e; umask 022; rm -rf ~/.qatarat-deploy.new; mkdir ~/.qatarat-deploy.new; tar -xf - -C ~/.qatarat-deploy.new; rm -rf ~/.qatarat-deploy; mv ~/.qatarat-deploy.new ~/.qatarat-deploy'
+      - name: Upload to public_html
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          sftp_batch() {
+            sftp -b - -i ~/.ssh/deploy_key -P "$SSH_PORT" \
+              -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=30 \
+              -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+              "$SSH_USER@$SSH_HOST"
+          }
+          site="$RUNNER_TEMP/site"
 
-          echo "2) Deploying into ~/public_html ..."
-          ssh "${ssh_opts[@]}" "$target" 'bash ~/.qatarat-deploy/deploy/cpanel-deploy.sh'
+          echo "1) Reading the current public_html/.htaccess (fine if there is none) ..."
+          printf '%s\n' "-get public_html/.htaccess $RUNNER_TEMP/server.htaccess" | sftp_batch
+          bash deploy/merge-htaccess.sh "$RUNNER_TEMP/server.htaccess" .htaccess > "$site/.htaccess"
+
+          echo "2) Uploading app, views, public and storage (nothing on the server is deleted) ..."
+          printf '%s\n' "lcd $site" \
+            "put -R app public_html" "put -R views public_html" \
+            "put -R public public_html" "put -R storage public_html" | sftp_batch > "$RUNNER_TEMP/upload.log"
+          echo "   uploaded $(grep -c '^Uploading' "$RUNNER_TEMP/upload.log" || true) files"
+
+          # في الآخر: في أول نشر، الموقع مش بيظهر غير بعد ما الكود كله يوصل
+          echo "3) Uploading the merged .htaccess ..."
+          printf '%s\n' "lcd $site" "put .htaccess public_html/.htaccess" | sftp_batch
 
       - name: Check the live site
         if: steps.check.outputs.ready == 'true' && env.SITE_URL != ''

@@ -19,7 +19,7 @@ php -S localhost:8000 -t public public/index.php
 | الموقع | http://localhost:8000 |
 | لوحة التحكم | http://localhost:8000/admin |
 
-**بيانات الدخول الافتراضية للوحة التحكم:** `admin` / `admin123` — ⚠️ غيّرها فوراً من «المديرين».
+**بيانات الدخول الافتراضية للوحة التحكم:** `admin` / `admin123` — ⚠️ غيّرها فوراً من «إعدادات الموقع» (أو «المديرين»).
 
 قاعدة البيانات بتتعمل لوحدها أول ما تفتح الموقع (`storage/database.sqlite`) وفيها بيانات مبدئية (أقسام، منتجات، ماركات، بانرات، مقالات، صفحات) تقدر تعدلها أو تمسحها.
 
@@ -46,30 +46,30 @@ php -S localhost:8000 -t public public/index.php
 
 ---
 
-## النشر التلقائي من GitHub إلى cPanel (SSH)
+## النشر التلقائي من GitHub إلى cPanel (SFTP)
 
-أي push على `master` بيتنشر على الموقع الحقيقي لوحده. ده بيتم عن طريق GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بالخطوات دي:
+أي push على `master` بيتنشر على الموقع الحقيقي لوحده. الاستضافة مقفول فيها تشغيل الأوامر بـ SSH، فـ GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بيعمل كل الشغل عنده، والسيرفر بيستقبل ملفات بس عن طريق SFTP:
 
 1. بيتأكد إن ملفات PHP مفيهاش أخطاء كتابة. لو فيه خطأ، النشر بيقف قبل ما يلمس السيرفر.
-2. بيرفع نسخة من الريبو على السيرفر بـ SSH في فولدر `~/.qatarat-deploy`، وده برّه `public_html`.
-3. بيشغّل [deploy/cpanel-deploy.sh](deploy/cpanel-deploy.sh) على السيرفر، وهو اللي بينسخ `app` و`views` و`public` لـ `public_html`.
+2. بيرفع `app` و`views` و`public` و`storage` لـ `public_html`. الرفع بيدمج على اللي موجود ومبيمسحش حاجة.
+3. بيقرا `public_html/.htaccess` اللي على السيرفر، ويدمج فيه قواعد الموقع بـ [deploy/merge-htaccess.sh](deploy/merge-htaccess.sh)، ويرفعه في الآخر.
 4. لو `SITE_URL` متحدد، بيفتح الموقع ويتأكد إن الصفحات شغالة وإن قاعدة البيانات وملفات الكود مقفولة قدام الزوار.
 
 حاجات النشر مبيلمسهاش:
-- قاعدة البيانات والصور المرفوعة.
-- ملف `public_html/.htaccess` مبيتكتبش فوقه. قواعد الموقع بتتحط جوه بلوك `# BEGIN Qatarat-Alnada` / `# END Qatarat-Alnada`، وأي حاجة تانية cPanel كاتبها (زي إصدار PHP) بتفضل زي ما هي. متعدلش جوه البلوك ده، لأنه بيتكتب من جديد مع كل نشر.
+- قاعدة البيانات (`storage/database.sqlite`) والصور المرفوعة (`public/uploads`).
+- اللي cPanel كاتبه في `public_html/.htaccess` (زي إصدار PHP). قواعد الموقع بتتحط جوه بلوك `# BEGIN Qatarat-Alnada` / `# END Qatarat-Alnada`، ومتعدلش جوه البلوك ده لأنه بيتكتب من جديد مع كل نشر.
 
 ### الإعداد لأول مرة
 
-**1. PHP:** من **MultiPHP Manager** اختار PHP 8.1 أو أحدث، واتأكد إن إضافة `pdo_sqlite` شغالة.
+**1. PHP:** من **MultiPHP Manager** اختار PHP 8.1 أو أحدث للدومين، واتأكد إن إضافة `pdo_sqlite` شغالة.
 
-**2. SSH:** اتأكد إن **SSH Access** شغال في الاستضافة. بعض الشركات بتفعّله بطلب للدعم الفني.
+**2. مفتاح النشر:** من **SSH Access ← Manage SSH Keys ← Import Key**:
+- الصق المفتاح العام بتاع النشر (`qatarat_deploy.pub`) في خانة Public Key.
+- بعد كده من **Manage** دوس **Authorize**.
 
-**3. مفتاح النشر:** من **SSH Access ← Manage SSH Keys ← Import Key**:
-- الصق المفتاح العام بتاع النشر (`qatarat_deploy.pub`) في خانة Public Key، وسيب خانة Private Key فاضية.
-- بعد كده من **Manage** دوس **Authorize**. لو مدوستش Authorize، المفتاح مش هيشتغل.
+SFTP بيشتغل حتى لو تشغيل الأوامر (Shell) مقفول.
 
-**4. الـ Secrets على GitHub:** من **Settings ← Secrets and variables ← Actions**:
+**3. الـ Secrets على GitHub:** من **Settings ← Secrets and variables ← Actions**:
 
 | Secret | القيمة |
 |---|---|
@@ -81,9 +81,11 @@ php -S localhost:8000 -t public public/index.php
 
 وضيف **Variable** اسمه `SITE_URL` (مثلاً `https://example.com`) عشان الفحص بعد النشر يشتغل.
 
-**5. التجربة:** من **Actions ← Deploy to cPanel ← Run workflow**. لو فيه secrets ناقصة، الـ workflow بيتخطى النشر ويطلع تحذير بس.
+**4. التجربة:** من **Actions ← Deploy to cPanel ← Run workflow**. لو فيه secrets ناقصة، الـ workflow بيتخطى النشر ويطلع تحذير بس.
 
-> ملاحظة: النشر بينسخ الملفات بس ومبيمسحش. لو مسحت ملف من الريبو، امسحه بإيدك من `public_html`.
+**5. بعد أول نشر:** ادخل `/admin` وغيّر كلمة المرور فوراً من **إعدادات الموقع**.
+
+> ملاحظة: النشر مبيمسحش ملفات. لو مسحت ملف من الريبو، امسحه بإيدك من `public_html` (من File Manager).
 
 ## الرفع اليدوي على استضافة (من غير Git)
 
