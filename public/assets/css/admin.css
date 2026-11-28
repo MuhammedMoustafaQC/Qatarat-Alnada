@@ -328,6 +328,9 @@ td.actions > * { display: inline-flex; vertical-align: middle; }
 .save-bar { position: sticky; bottom: 0; margin-top: 20px; padding: 14px 0; background: linear-gradient(180deg, rgba(244, 247, 251, 0), var(--mist) 45%); display: flex; justify-content: flex-start; }
 .settings-form .panel { display: grid; gap: 16px; }
 .settings-form .panel h2 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pw-panel { margin-bottom: 20px; display: grid; gap: 16px; }
+.pw-panel h2 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pw-panel .btn { justify-self: start; }
 
 /* تفاصيل الطلب */
 .details { display: grid; grid-template-columns: 110px 1fr; gap: 12px 14px; margin: 0; font-size: .92rem; }

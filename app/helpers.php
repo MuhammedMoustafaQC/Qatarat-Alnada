@@ -264,7 +264,20 @@ function admin(): ?array
     static $a = false;
     if ($a !== false) return $a;
     $id = $_SESSION['admin_id'] ?? null;
-    return $a = $id ? row('SELECT id, name, username, last_login FROM admins WHERE id = ?', [$id]) : null;
+    $row = $id ? row('SELECT id, name, username, last_login, password_hash FROM admins WHERE id = ?', [$id]) : null;
+    // لو كلمة المرور اتغيرت (من الجهاز ده أو غيره)، أي جلسة قديمة بتتقفل
+    if ($row && !hash_equals(admin_pw_stamp($row['password_hash']), (string)($_SESSION['admin_pw'] ?? ''))) {
+        unset($_SESSION['admin_id'], $_SESSION['admin_pw']);
+        $row = null;
+    }
+    if ($row) unset($row['password_hash']);
+    return $a = $row;
+}
+
+/** بصمة قصيرة من هاش كلمة المرور بتتحفظ في الجلسة عشان نعرف لو كلمة المرور اتغيرت */
+function admin_pw_stamp(string $passwordHash): string
+{
+    return substr(hash('sha256', $passwordHash), 0, 32);
 }
 
 function require_admin(): void

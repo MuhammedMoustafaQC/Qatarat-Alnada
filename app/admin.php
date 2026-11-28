@@ -42,6 +42,7 @@ function admin_login(): never
             if ($a && password_verify((string)input('password'), $a['password_hash'])) {
                 session_regenerate_id(true);
                 $_SESSION['admin_id'] = (int)$a['id'];
+                $_SESSION['admin_pw'] = admin_pw_stamp($a['password_hash']);
                 unset($_SESSION['login_attempts']);
                 q('UPDATE admins SET last_login = ? WHERE id = ?', [date('Y-m-d H:i:s'), $a['id']]);
                 $to = $_SESSION['admin_intended'] ?? null;
@@ -591,25 +592,66 @@ function settings_fields(): array
 function admin_settings(): never
 {
     require_admin();
+    $errors = [];
     if (is_post()) {
-        foreach (settings_fields() as $fields) {
-            foreach ($fields as $key => $f) {
-                [$label, $type] = $f;
-                $v = $type === 'checkbox' ? (input($key) ? '1' : '0') : (string)input($key);
-                if ($type === 'number') $v = (string)(0 + (float)normalize_digits($v));
-                if ($type === 'select' && !isset($f[2][$v])) $v = '';
-                save_setting($key, $v);
+        // فورم كلمة المرور منفصل: لازم ميوصلش لحفظ الإعدادات، وإلا كل الحقول هتتحفظ فاضية
+        if (input('action') === 'password') {
+            if (admin_change_own_password($errors)) {
+                flash('success', 'تم تغيير كلمة المرور. أي جهاز تاني كان داخل بالكلمة القديمة اتقفل.');
+                redirect('/admin/settings');
             }
+        } else {
+            foreach (settings_fields() as $fields) {
+                foreach ($fields as $key => $f) {
+                    [$label, $type] = $f;
+                    $v = $type === 'checkbox' ? (input($key) ? '1' : '0') : (string)input($key);
+                    if ($type === 'number') $v = (string)(0 + (float)normalize_digits($v));
+                    if ($type === 'select' && !isset($f[2][$v])) $v = '';
+                    save_setting($key, $v);
+                }
+            }
+            flash('success', 'تم حفظ الإعدادات.');
+            redirect('/admin/settings');
         }
-        flash('success', 'تم حفظ الإعدادات.');
-        redirect('/admin/settings');
     }
     $values = [];
     foreach (rows('SELECT key, value FROM settings') as $r) $values[$r['key']] = $r['value'];
-    admin_render('settings', ['title' => 'إعدادات الموقع', 'groups' => settings_fields(), 'values' => $values]);
+    admin_render('settings', [
+        'title'      => 'إعدادات الموقع',
+        'groups'     => settings_fields(),
+        'values'     => $values,
+        'errors'     => $errors,
+        'default_pw' => admin_uses_default_password(),
+    ]);
 }
 
 /* ---------------- المديرين ---------------- */
+
+/**
+ * بيغيّر كلمة مرور المدير الداخل حالياً من الحقول current_password و new_password و confirm_password.
+ * بيرجع true لو اتغيرت، وإلا بيملا $errors. الجلسات التانية بتتقفل لوحدها (شوف admin()).
+ */
+function admin_change_own_password(array &$errors): bool
+{
+    $me = row('SELECT * FROM admins WHERE id = ?', [admin()['id']]);
+    $new = (string)input('new_password');
+    if (!password_verify((string)input('current_password'), $me['password_hash'])) $errors['current_password'] = 'كلمة المرور الحالية غلط.';
+    if (mb_strlen($new) < 8) $errors['new_password'] = 'كلمة المرور لازم تكون 8 حروف على الأقل.';
+    elseif (password_verify($new, $me['password_hash'])) $errors['new_password'] = 'كلمة المرور الجديدة لازم تختلف عن الحالية.';
+    if ($new !== (string)input('confirm_password')) $errors['confirm_password'] = 'كلمتين المرور مش متطابقين.';
+    if ($errors) return false;
+
+    $hash = password_hash($new, PASSWORD_DEFAULT);
+    update('admins', (int)$me['id'], ['password_hash' => $hash]);
+    session_regenerate_id(true);
+    $_SESSION['admin_pw'] = admin_pw_stamp($hash);
+    return true;
+}
+
+function admin_uses_default_password(): bool
+{
+    return password_verify(config('default_admin')['password'], (string)val('SELECT password_hash FROM admins WHERE id = ?', [admin()['id']]));
+}
 
 function admin_users(): never
 {
@@ -618,13 +660,9 @@ function admin_users(): never
     if (is_post()) {
         $action = input('action');
         if ($action === 'password') {
-            $me = row('SELECT * FROM admins WHERE id = ?', [admin()['id']]);
-            $new = (string)input('new_password');
-            if (!password_verify((string)input('current_password'), $me['password_hash'])) $errors['current_password'] = 'كلمة المرور الحالية غلط.';
-            if (mb_strlen($new) < 8) $errors['new_password'] = 'كلمة المرور لازم تكون 8 حروف على الأقل.';
-            if ($new !== (string)input('confirm_password')) $errors['confirm_password'] = 'كلمتين المرور مش متطابقين.';
-            if (!$errors) {
-                update('admins', (int)$me['id'], ['password_hash' => password_hash($new, PASSWORD_DEFAULT), 'name' => input('name') ?: $me['name']]);
+            if (admin_change_own_password($errors)) {
+                $name = trim((string)input('name'));
+                if ($name !== '') update('admins', (int)admin()['id'], ['name' => $name]);
                 flash('success', 'تم تحديث بيانات حسابك.');
                 redirect('/admin/users');
             }
@@ -645,7 +683,7 @@ function admin_users(): never
         'title'  => 'المديرين وكلمة المرور',
         'users'  => rows('SELECT id, name, username, last_login, created_at FROM admins ORDER BY id'),
         'errors' => $errors,
-        'default_pw' => password_verify(config('default_admin')['password'], (string)val('SELECT password_hash FROM admins WHERE id = ?', [admin()['id']])),
+        'default_pw' => admin_uses_default_password(),
     ]);
 }
 

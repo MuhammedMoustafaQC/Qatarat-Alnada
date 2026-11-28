@@ -1,3 +1,22 @@
+<?php $isPw = ($_POST['action'] ?? '') === 'password'; ?>
+<?php if ($default_pw): ?>
+<div class="alert alert-warning"><?= icon('shield', 18) ?> كلمة المرور الحالية هي الافتراضية (admin123)، وأي حد ممكن يعرفها. غيّرها دلوقتي من الجزء اللي تحت.</div>
+<?php endif; ?>
+
+<section class="panel pw-panel" id="password">
+    <h2>تغيير كلمة مرور لوحة التحكم</h2>
+    <form method="post" class="form" action="<?= url('/admin/settings') ?>#password">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="password">
+        <div class="cards-grid">
+            <label class="field"><span>كلمة المرور الحالية</span><input type="password" name="current_password" required autocomplete="current-password" class="<?= $isPw ? inv($errors, 'current_password') : '' ?>"><?= $isPw ? err($errors, 'current_password') : '' ?></label>
+            <label class="field"><span>كلمة المرور الجديدة (8 حروف على الأقل)</span><input type="password" name="new_password" required minlength="8" autocomplete="new-password" class="<?= $isPw ? inv($errors, 'new_password') : '' ?>"><?= $isPw ? err($errors, 'new_password') : '' ?></label>
+            <label class="field"><span>تأكيد كلمة المرور الجديدة</span><input type="password" name="confirm_password" required minlength="8" autocomplete="new-password" class="<?= $isPw ? inv($errors, 'confirm_password') : '' ?>"><?= $isPw ? err($errors, 'confirm_password') : '' ?></label>
+        </div>
+        <button class="btn btn-primary"><?= icon('shield', 18) ?> تغيير كلمة المرور</button>
+    </form>
+</section>
+
 <form method="post" class="settings-form">
     <?= csrf_field() ?>
     <div class="cards-grid cards-grid-2">
