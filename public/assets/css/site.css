@@ -779,6 +779,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field input:disabled { background: var(--mist); color: var(--muted); }
 .is-invalid { border-color: var(--danger) !important; }
 .field-err { color: var(--danger); font-weight: 500; font-size: .82rem; }
+.field-hint { color: var(--muted); font-size: .82rem; }
 .form-sep { text-align: center; border-top: 1px solid var(--line); margin-top: 30px; padding-top: 24px; color: var(--muted); }
 .pay-options { display: grid; gap: 10px; }
 .pay-option { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border: 1px solid var(--line-2); border-radius: 14px; cursor: pointer; transition: border-color .2s, background .2s; }

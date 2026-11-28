@@ -9,6 +9,6 @@
         </div>
         <button class="btn btn-primary btn-lg btn-block">دخول</button>
         <p class="auth-alt">معندكش حساب؟ <a href="<?= url('/account/register') ?>"><b>أنشئ حساب جديد</b></a></p>
-        <p class="auth-alt small">نسيت كلمة المرور؟ <a href="<?= e(wa_link('نسيت كلمة المرور لحسابي على الموقع')) ?>" target="_blank" rel="noopener">كلمنا على واتساب</a></p>
+        <p class="auth-alt small">نسيت كلمة المرور؟ <a href="<?= url('/account/forgot') ?>">استرجعها من هنا</a></p>
     </form>
 </div>

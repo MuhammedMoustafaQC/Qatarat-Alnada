@@ -17,6 +17,11 @@ $fmtShort = fn($n) => $n >= 1000 ? rtrim(rtrim(number_format($n / 1000, 1), '0')
     <?= icon('shield', 18) ?> انت لسه بتستخدم كلمة المرور الافتراضية. <a href="<?= url('/admin/users') ?>">غيّرها دلوقتي</a> علشان تأمّن لوحة التحكم.
 </div>
 <?php endif; ?>
+<?php if (empty(admin()['email'])): ?>
+<div class="alert alert-warning">
+    <?= icon('mail', 18) ?> حسابك مفيهوش إيميل لاسترجاع كلمة المرور، فلو نسيتها مش هتعرف ترجعها. <a href="<?= url('/admin/settings#recovery') ?>">ضيف إيميلك</a>.
+</div>
+<?php endif; ?>
 
 <div class="kpis">
     <a href="<?= url('/admin/orders') ?>" class="kpi">

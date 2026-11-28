@@ -18,7 +18,7 @@
                 <div class="form-grid">
                     <label class="field"><span>الاسم بالكامل</span><input type="text" name="name" value="<?= $f('name') ?>" required class="<?= inv($errors, 'name') ?>"><?= err($errors, 'name') ?></label>
                     <label class="field"><span>رقم الموبايل</span><input type="tel" value="<?= e($c['phone']) ?>" dir="ltr" disabled></label>
-                    <label class="field"><span>البريد الإلكتروني</span><input type="email" name="email" value="<?= $f('email') ?>" dir="ltr" class="<?= inv($errors, 'email') ?>"><?= err($errors, 'email') ?></label>
+                    <label class="field"><span>البريد الإلكتروني</span><input type="email" name="email" value="<?= $f('email') ?>" dir="ltr" autocomplete="email" class="<?= inv($errors, 'email') ?>"><?= err($errors, 'email') ?: '<small class="field-hint">بنبعتلك عليه رابط استرجاع كلمة المرور لو نسيتها.</small>' ?></label>
                     <label class="field"><span>المحافظة</span>
                         <select name="governorate"><option value="">اختار المحافظة</option><?php foreach (governorates() as $g): ?><option <?= ($_POST['governorate'] ?? $c['governorate']) === $g ? 'selected' : '' ?>><?= e($g) ?></option><?php endforeach; ?></select>
                     </label>
@@ -26,6 +26,7 @@
                     <label class="field span-2"><span>العنوان بالتفصيل</span><textarea name="address" rows="2"><?= $f('address') ?></textarea></label>
                 </div>
                 <h3><?= icon('lock', 18) ?> تغيير كلمة المرور <small class="muted">(اختياري)</small></h3>
+                <p class="muted small">كلمة المرور الحالية مطلوبة لو هتغيّر كلمة المرور أو الإيميل.</p>
                 <div class="form-grid">
                     <label class="field"><span>كلمة المرور الحالية</span><input type="password" name="current_password" autocomplete="current-password" dir="ltr" class="<?= inv($errors, 'current_password') ?>"><?= err($errors, 'current_password') ?></label>
                     <label class="field"><span>كلمة المرور الجديدة</span><input type="password" name="new_password" autocomplete="new-password" dir="ltr" class="<?= inv($errors, 'new_password') ?>"><?= err($errors, 'new_password') ?></label>

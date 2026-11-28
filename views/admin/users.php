@@ -4,6 +4,7 @@
 <?php endif; ?>
 
 <div class="cards-grid cards-grid-2">
+    <div class="stack">
     <section class="panel">
         <h2>حسابي وتغيير كلمة المرور</h2>
         <form method="post" class="form">
@@ -16,18 +17,21 @@
             <button class="btn btn-primary"><?= icon('check', 18) ?> حفظ</button>
         </form>
     </section>
+    <?= view('admin/_recovery-email', ['errors' => $errors, 'action' => url('/admin/users')]) ?>
+    </div>
 
     <div class="stack">
         <section class="panel panel-flush">
             <div class="panel-head pad"><h2>المديرين</h2></div>
             <div class="table-wrap">
                 <table class="table">
-                    <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>آخر دخول</th><th></th></tr></thead>
+                    <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>إيميل الاسترجاع</th><th>آخر دخول</th><th></th></tr></thead>
                     <tbody>
                     <?php foreach ($users as $u): ?>
                         <tr>
                             <td><b><?= e($u['name']) ?></b><?php if ($u['id'] == $me['id']): ?> <span class="badge badge-info">انت</span><?php endif; ?></td>
                             <td dir="ltr"><?= e($u['username']) ?></td>
+                            <td><?= $u['email'] ? '<small dir="ltr">' . e($u['email']) . '</small>' : '<span class="badge badge-warning">مفيش</span>' ?></td>
                             <td><small><?= e($u['last_login'] ? ar_date($u['last_login']) : '—') ?></small></td>
                             <td class="actions">
                                 <?php if ($u['id'] != $me['id']): ?>
@@ -49,6 +53,7 @@
                 <input type="hidden" name="action" value="create">
                 <label class="field"><span>الاسم</span><input type="text" name="name" value="<?= $isNew ? e($_POST['name'] ?? '') : '' ?>" required class="<?= $isNew ? inv($errors, 'name') : '' ?>"><?= $isNew ? err($errors, 'name') : '' ?></label>
                 <label class="field"><span>اسم المستخدم (إنجليزي)</span><input type="text" name="username" value="<?= $isNew ? e($_POST['username'] ?? '') : '' ?>" required dir="ltr" autocomplete="off" class="<?= $isNew ? inv($errors, 'username') : '' ?>"><?= $isNew ? err($errors, 'username') : '' ?></label>
+                <label class="field"><span>إيميل استرجاع كلمة المرور (اختياري)</span><input type="email" name="email" value="<?= $isNew ? e($_POST['email'] ?? '') : '' ?>" dir="ltr" autocomplete="off" class="<?= $isNew ? inv($errors, 'email') : '' ?>"><?= $isNew ? err($errors, 'email') : '<small class="field-hint">المدير الجديد يقدر يضيفه أو يغيّره بعدين من حسابه.</small>' ?></label>
                 <label class="field"><span>كلمة المرور</span><input type="password" name="password" required minlength="8" autocomplete="new-password" class="<?= $isNew ? inv($errors, 'password') : '' ?>"><?= $isNew ? err($errors, 'password') : '' ?></label>
                 <button class="btn btn-primary"><?= icon('plus', 18) ?> إضافة</button>
             </form>

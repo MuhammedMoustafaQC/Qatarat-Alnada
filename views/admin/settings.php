@@ -17,6 +17,8 @@
     </form>
 </section>
 
+<?= view('admin/_recovery-email', ['errors' => $errors, 'action' => url('/admin/settings')]) ?>
+
 <form method="post" class="settings-form">
     <?= csrf_field() ?>
     <div class="cards-grid cards-grid-2">

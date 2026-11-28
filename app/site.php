@@ -717,6 +717,56 @@ function site_logout(): never
     redirect('/');
 }
 
+/* ---------------- استرجاع كلمة المرور ---------------- */
+
+/**
+ * العميل بيكتب رقم الموبايل (هو اللي بيدخل بيه)، والرابط بيتبعت على الإيميل المسجل في حسابه.
+ * الرد واحد سواء الرقم متسجل أو لأ وسواء عليه إيميل أو لأ، عشان محدش يعرف مين متسجل وإيميله إيه.
+ */
+function site_forgot(): never
+{
+    if (customer()) redirect('/account?tab=profile');
+    $error = null;
+    if (is_post()) {
+        $_SESSION['f_attempts'] = array_filter($_SESSION['f_attempts'] ?? [], fn($t) => $t > time() - 900);
+        $phone = normalize_digits((string)input('phone'));
+        if (!valid_phone($phone)) {
+            $error = 'رقم الموبايل غير صحيح.';
+        } elseif (count($_SESSION['f_attempts']) >= 5) {
+            $error = 'طلبات كتير. استنى شوية وحاول تاني.';
+        } else {
+            $_SESSION['f_attempts'][] = time();
+            $c = row('SELECT id, name, email FROM customers WHERE phone = ?', [$phone]);
+            if ($c && filter_var((string)$c['email'], FILTER_VALIDATE_EMAIL) && ($token = reset_token_issue('customer', (int)$c['id']))) {
+                send_reset_email($c['email'], $c['name'], absolute_url('/account/reset/' . $token), 'لحسابك على ' . setting('site_name', 'قطرات الندى'));
+            }
+            redirect('/account/forgot?sent=1');
+        }
+    }
+    render('site/forgot', ['title' => 'استرجاع كلمة المرور', 'error' => $error, 'sent' => input('sent') === '1']);
+}
+
+function site_reset(string $token): never
+{
+    // الرابط فيه مفتاح الدخول، فمش عايزينه يتبعت لأي موقع تاني في الـ Referer
+    header('Referrer-Policy: no-referrer');
+    $owner = reset_token_owner('customer', $token);
+    $errors = [];
+    if ($owner && is_post()) {
+        $pw = (string)input('password');
+        if (mb_strlen($pw) < 6) $errors['password'] = 'كلمة المرور 6 حروف على الأقل.';
+        elseif ($pw !== (string)input('confirm_password')) $errors['confirm_password'] = 'كلمتين المرور مش متطابقين.';
+        if (!$errors && reset_token_consume('customer', $token, $owner)) {
+            update('customers', $owner, ['password_hash' => password_hash($pw, PASSWORD_DEFAULT)]);
+            login_customer(['id' => $owner]);
+            flash('success', 'تم تغيير كلمة المرور ودخلت حسابك.');
+            redirect('/account');
+        }
+        if (!$errors) $owner = null; // الرابط اتستخدم في نفس اللحظة من مكان تاني
+    }
+    render('site/reset-password', ['title' => 'كلمة مرور جديدة', 'valid' => (bool)$owner, 'errors' => $errors]);
+}
+
 function site_account(): never
 {
     require_customer();
@@ -734,14 +784,22 @@ function site_account(): never
         if ($data['email'] !== '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) $errors['email'] = 'الإيميل غير صحيح.';
         if ($data['governorate'] !== '' && !in_array($data['governorate'], governorates(), true)) $data['governorate'] = '';
         $newPw = (string)input('new_password');
-        if ($newPw !== '') {
+        // الإيميل بقى طريقة لاسترجاع كلمة المرور، فتغييره محتاج كلمة المرور الحالية زي تغيير كلمة المرور بالظبط
+        $emailChanged = $data['email'] !== strtolower((string)$c['email']);
+        if ($newPw !== '' || $emailChanged) {
+            $current = (string)input('current_password');
             $hash = (string)val('SELECT password_hash FROM customers WHERE id = ?', [$c['id']]);
-            if (!password_verify((string)input('current_password'), $hash)) $errors['current_password'] = 'كلمة المرور الحالية غلط.';
-            elseif (mb_strlen($newPw) < 6) $errors['new_password'] = 'كلمة المرور 6 حروف على الأقل.';
-            else $data['password_hash'] = password_hash($newPw, PASSWORD_DEFAULT);
+            if ($current === '') $errors['current_password'] = $newPw === '' ? 'اكتب كلمة المرور الحالية عشان تغيّر الإيميل.' : 'اكتب كلمة المرور الحالية.';
+            elseif (!password_verify($current, $hash)) $errors['current_password'] = 'كلمة المرور الحالية غلط.';
+        }
+        if ($newPw !== '') {
+            if (mb_strlen($newPw) < 6) $errors['new_password'] = 'كلمة المرور 6 حروف على الأقل.';
+            elseif (!$errors) $data['password_hash'] = password_hash($newPw, PASSWORD_DEFAULT);
         }
         if (!$errors) {
             update('customers', (int)$c['id'], $data);
+            // أي رابط استرجاع اتبعت قبل كده (يمكن على الإيميل القديم) بيبطل
+            if ($emailChanged || $newPw !== '') reset_tokens_revoke('customer', (int)$c['id']);
             flash('success', 'تم حفظ بياناتك.');
             redirect('/account?tab=profile');
         }

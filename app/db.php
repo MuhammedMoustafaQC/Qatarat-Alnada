@@ -288,6 +288,22 @@ CREATE TABLE IF NOT EXISTS testimonials (
     sort_order INTEGER DEFAULT 0,
     is_active  INTEGER DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS password_resets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    used_at     INTEGER
+);
+CREATE TABLE IF NOT EXISTS admin_password_resets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id    INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    used_at     INTEGER
+);
 CREATE TABLE IF NOT EXISTS faqs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     question   TEXT NOT NULL,
@@ -305,6 +321,8 @@ SQL);
         'rating_avg' => 'REAL DEFAULT 0', 'rating_count' => 'INTEGER DEFAULT 0',
     ] as $c => $d) add_column($pdo, 'products', $c, $d);
     add_column($pdo, 'orders', 'customer_id', 'INTEGER REFERENCES customers(id) ON DELETE SET NULL');
+    // إيميل استرجاع كلمة مرور لوحة التحكم (NULL لو مش متحدد، عشان الفهرس الفريد يقبل أكتر من مدير من غير إيميل)
+    add_column($pdo, 'admins', 'email', 'TEXT');
 
     $pdo->exec(<<<SQL
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
@@ -314,6 +332,9 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
 CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id);
+CREATE INDEX IF NOT EXISTS idx_password_resets_customer ON password_resets(customer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_admin_password_resets_admin ON admin_password_resets(admin_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_admins_email ON admins(email);
 SQL);
 }
 

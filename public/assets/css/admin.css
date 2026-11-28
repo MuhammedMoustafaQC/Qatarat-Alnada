@@ -331,6 +331,8 @@ td.actions > * { display: inline-flex; vertical-align: middle; }
 .pw-panel { margin-bottom: 20px; display: grid; gap: 16px; }
 .pw-panel h2 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .pw-panel .btn { justify-self: start; }
+.pw-panel > .muted, .pw-panel > .alert { margin: 0; }
+.stack > .pw-panel { margin-bottom: 0; }
 
 /* تفاصيل الطلب */
 .details { display: grid; grid-template-columns: 110px 1fr; gap: 12px 14px; margin: 0; font-size: .92rem; }
@@ -400,6 +402,8 @@ td.actions > * { display: inline-flex; vertical-align: middle; }
 .login-logo { display: none; }
 .back-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 22px; font-size: .86rem; color: var(--muted); }
 .back-link:hover { color: var(--ink); }
+.login-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+.field-hint { color: var(--muted); font-size: .8rem; }
 
 /* ---------------- الموبايل ---------------- */
 @media (max-width: 1200px) {

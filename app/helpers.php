@@ -264,7 +264,7 @@ function admin(): ?array
     static $a = false;
     if ($a !== false) return $a;
     $id = $_SESSION['admin_id'] ?? null;
-    $row = $id ? row('SELECT id, name, username, last_login, password_hash FROM admins WHERE id = ?', [$id]) : null;
+    $row = $id ? row('SELECT id, name, username, email, last_login, password_hash FROM admins WHERE id = ?', [$id]) : null;
     // لو كلمة المرور اتغيرت (من الجهاز ده أو غيره)، أي جلسة قديمة بتتقفل
     if ($row && !hash_equals(admin_pw_stamp($row['password_hash']), (string)($_SESSION['admin_pw'] ?? ''))) {
         unset($_SESSION['admin_id'], $_SESSION['admin_pw']);
@@ -557,6 +557,134 @@ function require_customer(): void
         flash('error', 'سجّل دخولك الأول.');
         redirect('/account/login');
     }
+}
+
+/* ---------------- الإيميل ---------------- */
+
+/**
+ * رابط كامل بالدومين، للروابط اللي بتتبعت في الإيميلات.
+ * الدومين بييجي من config('site_url') مش من الطلب، عشان محدش يقدر يزوّر الرابط بهيدر Host.
+ */
+function absolute_url(string $path = '/'): string
+{
+    $origin = PHP_SAPI === 'cli-server'
+        ? 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')
+        : rtrim((string)config('site_url'), '/');
+    return $origin . url($path);
+}
+
+/**
+ * بيبعت إيميل (نص عادي + HTML) من config('mail_from') بدالة mail() بتاعة PHP.
+ * الرد بيروح لإيميل التواصل اللي في الإعدادات.
+ * على سيرفر PHP المدمج (التشغيل على الجهاز) الرسالة بتتحفظ في storage/mail بدل ما تتبعت.
+ */
+function send_mail(string $to, string $subject, string $text, string $html): bool
+{
+    $clean = fn($s) => trim(str_replace(["\r", "\n"], '', (string)$s));
+    $to = $clean($to);
+    $from = $clean(config('mail_from'));
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL) || !filter_var($from, FILTER_VALIDATE_EMAIL)) return false;
+
+    $boundary = 'qn-' . bin2hex(random_bytes(12));
+    $headers = [
+        'From'           => mb_encode_mimeheader($clean(setting('site_name', 'قطرات الندى')), 'UTF-8', 'B') . " <$from>",
+        'MIME-Version'   => '1.0',
+        'Content-Type'   => 'multipart/alternative; boundary="' . $boundary . '"',
+        'Auto-Submitted' => 'auto-generated',
+    ];
+    $replyTo = $clean(setting('email'));
+    if (filter_var($replyTo, FILTER_VALIDATE_EMAIL)) $headers['Reply-To'] = $replyTo;
+
+    $part = fn(string $type, string $content) => "--$boundary\r\nContent-Type: $type; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($content));
+    $body = $part('text/plain', $text) . $part('text/html', $html) . "--$boundary--\r\n";
+    $subject = mb_encode_mimeheader($clean($subject), 'UTF-8', 'B', "\r\n", strlen('Subject: '));
+
+    if (PHP_SAPI === 'cli-server') {
+        $dir = dirname((string)config('db_path')) . '/mail';
+        if (!is_dir($dir)) mkdir($dir, 0775, true);
+        $head = "To: $to\r\nSubject: $subject\r\n";
+        foreach ($headers as $k => $v) $head .= "$k: $v\r\n";
+        return (bool)file_put_contents($dir . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.eml', $head . "\r\n" . $body);
+    }
+
+    $ok = mail($to, $subject, $body, $headers, '-f' . $from);
+    if (!$ok) error_log('send_mail: mail() failed');
+    return $ok;
+}
+
+/* ---------------- روابط استرجاع كلمة المرور ---------------- */
+// العملاء في password_resets والمديرين في admin_password_resets. الرابط نفسه مبيتحفظش، بصمته (sha256) بس.
+
+/** [جدول الروابط، عمود صاحب الرابط، جدول أصحاب الروابط] */
+function reset_table(string $kind): array
+{
+    return match ($kind) {
+        'customer' => ['password_resets', 'customer_id', 'customers'],
+        'admin'    => ['admin_password_resets', 'admin_id', 'admins'],
+    };
+}
+
+/**
+ * بيعمل رابط جديد صالح ساعة ولمرة واحدة، وأي رابط قبله لنفس الحساب بيبطل.
+ * بيرجع null لو الحساب اتبعتله 3 روابط في الساعة اللي فاتت (عشان محدش يغرق إيميل حد برسايل).
+ */
+function reset_token_issue(string $kind, int $ownerId): ?string
+{
+    [$table, $fk] = reset_table($kind);
+    $now = time();
+    q("DELETE FROM $table WHERE created_at < ?", [$now - 86400]);
+    if ((int)val("SELECT COUNT(*) FROM $table WHERE $fk = ? AND created_at > ?", [$ownerId, $now - 3600]) >= 3) return null;
+    reset_tokens_revoke($kind, $ownerId);
+    $token = bin2hex(random_bytes(32));
+    insert($table, [$fk => $ownerId, 'token_hash' => hash('sha256', $token), 'created_at' => $now, 'expires_at' => $now + 3600]);
+    return $token;
+}
+
+/** رقم صاحب الرابط لو الرابط لسه صالح، وإلا null */
+function reset_token_owner(string $kind, string $token): ?int
+{
+    [$table, $fk, $owners] = reset_table($kind);
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) return null;
+    $id = val("SELECT r.$fk FROM $table r JOIN $owners o ON o.id = r.$fk
+               WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ?", [hash('sha256', $token), time()]);
+    return $id === false ? null : (int)$id;
+}
+
+/**
+ * بيستخدم الرابط ويبطّل باقي روابط الحساب. بيرجع false لو الرابط مبقاش صالح.
+ * الرابط بيتحجز في خطوة واحدة، فلو اتبعت مرتين في نفس اللحظة واحدة بس هي اللي بتعدي.
+ */
+function reset_token_consume(string $kind, string $token, int $ownerId): bool
+{
+    [$table] = reset_table($kind);
+    $now = time();
+    $claimed = q("UPDATE $table SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?", [$now, hash('sha256', $token), $now])->rowCount() === 1;
+    if ($claimed) reset_tokens_revoke($kind, $ownerId);
+    return $claimed;
+}
+
+/** بيبطّل كل روابط الحساب اللي لسه متستخدمتش (بيتنادى لما الإيميل أو كلمة المرور تتغير) */
+function reset_tokens_revoke(string $kind, int $ownerId): void
+{
+    [$table, $fk] = reset_table($kind);
+    q("UPDATE $table SET used_at = ? WHERE $fk = ? AND used_at IS NULL", [time(), $ownerId]);
+}
+
+/** إيميل رابط تغيير كلمة المرور. $where زي "لحسابك على الموقع"، و$extra سطر إضافي اختياري (زي اسم المستخدم) */
+function send_reset_email(string $to, string $fullName, string $link, string $where, string $extra = ''): bool
+{
+    $site = setting('site_name', 'قطرات الندى');
+    $first = explode(' ', trim($fullName))[0];
+    $text = "أهلاً {$first}،\n\n"
+          . "وصلنا طلب لتغيير كلمة المرور {$where}.\n"
+          . ($extra !== '' ? "$extra\n" : '')
+          . "افتح الرابط ده واختار كلمة مرور جديدة. الرابط شغال لمدة ساعة ولمرة واحدة بس:\n\n"
+          . "$link\n\n"
+          . "لو مطلبتش ده، تجاهل الرسالة، وكلمة المرور بتاعتك هتفضل زي ما هي.\n\n"
+          . $site;
+    // متسميش أي متغير هنا name أو data: view() بتستخدمهم لنفسها
+    $html = view('emails/password-reset', ['first_name' => $first, 'site' => $site, 'link' => $link, 'where' => $where, 'extra' => $extra]);
+    return send_mail($to, 'تغيير كلمة المرور | ' . $site, $text, $html);
 }
 
 /* ---------------- المفضلة ---------------- */

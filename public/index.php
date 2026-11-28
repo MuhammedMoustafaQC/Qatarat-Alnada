@@ -53,12 +53,16 @@ $routes = [
     ['POST',     '/wishlist/toggle',            'site_wishlist_toggle'],
     ['GET|POST', '/account/login',              'site_login'],
     ['GET|POST', '/account/register',           'site_register'],
+    ['GET|POST', '/account/forgot',             'site_forgot'],
+    ['GET|POST', '/account/reset/{token}',      'site_reset'],
     ['POST',     '/account/logout',             'site_logout'],
     ['GET|POST', '/account',                    'site_account'],
 
     // ---------- لوحة التحكم ----------
     ['GET|POST', '/admin/login',                'admin_login'],
     ['POST',     '/admin/logout',               'admin_logout'],
+    ['GET|POST', '/admin/forgot',               'admin_forgot'],
+    ['GET|POST', '/admin/reset/{token}',        'admin_reset'],
     ['GET',      '/admin',                      'admin_dashboard'],
     ['GET',      '/admin/products',             'admin_products'],
     ['GET|POST', '/admin/products/new',         'admin_product_form'],

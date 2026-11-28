@@ -40,11 +40,7 @@ function admin_login(): never
         } else {
             $a = row('SELECT * FROM admins WHERE username = ?', [input('username')]);
             if ($a && password_verify((string)input('password'), $a['password_hash'])) {
-                session_regenerate_id(true);
-                $_SESSION['admin_id'] = (int)$a['id'];
-                $_SESSION['admin_pw'] = admin_pw_stamp($a['password_hash']);
-                unset($_SESSION['login_attempts']);
-                q('UPDATE admins SET last_login = ? WHERE id = ?', [date('Y-m-d H:i:s'), $a['id']]);
+                admin_start_session($a);
                 $to = $_SESSION['admin_intended'] ?? null;
                 unset($_SESSION['admin_intended']);
                 // رجوع للصفحة المطلوبة — مسارات داخلية بس (منع التحويل لموقع خارجي)
@@ -58,8 +54,17 @@ function admin_login(): never
             $error = 'اسم المستخدم أو كلمة المرور غلط.';
         }
     }
-    echo view('admin/login', ['error' => $error]);
-    exit;
+    render('admin/login', ['title' => 'تسجيل الدخول', 'error' => $error], 'admin-auth');
+}
+
+/** بيدخّل المدير ويحفظ بصمة كلمة المرور في الجلسة (شوف admin()) */
+function admin_start_session(array $a): void
+{
+    session_regenerate_id(true);
+    $_SESSION['admin_id'] = (int)$a['id'];
+    $_SESSION['admin_pw'] = admin_pw_stamp($a['password_hash']);
+    unset($_SESSION['login_attempts']);
+    q('UPDATE admins SET last_login = ? WHERE id = ?', [date('Y-m-d H:i:s'), $a['id']]);
 }
 
 function admin_logout(): never
@@ -67,6 +72,63 @@ function admin_logout(): never
     unset($_SESSION['admin_id']);
     session_regenerate_id(true);
     redirect('/admin/login');
+}
+
+/* ---------------- استرجاع كلمة المرور ---------------- */
+
+/**
+ * المدير بيكتب اسم المستخدم أو إيميل الاسترجاع، والرابط بيروح على إيميل الاسترجاع المسجل في حسابه.
+ * الرد واحد في كل الحالات، عشان محدش يعرف أسماء المديرين أو إيميلاتهم من الصفحة دي.
+ */
+function admin_forgot(): never
+{
+    if (admin()) redirect('/admin');
+    $error = null;
+    if (is_post()) {
+        $_SESSION['af_attempts'] = array_filter($_SESSION['af_attempts'] ?? [], fn($t) => $t > time() - 900);
+        $login = strtolower(trim((string)input('login')));
+        if ($login === '') {
+            $error = 'اكتب اسم المستخدم أو الإيميل.';
+        } elseif (count($_SESSION['af_attempts']) >= 5) {
+            $error = 'طلبات كتير. استنى شوية وحاول تاني.';
+        } else {
+            $_SESSION['af_attempts'][] = time();
+            // أسماء المستخدمين مفيهاش @، والإيميلات مش بتتكرر بين المديرين، فالنتيجة مدير واحد بالكتير
+            $a = row('SELECT id, name, username, email FROM admins WHERE username = ? OR email = ?', [$login, $login]);
+            if ($a && filter_var((string)$a['email'], FILTER_VALIDATE_EMAIL) && ($token = reset_token_issue('admin', (int)$a['id']))) {
+                send_reset_email(
+                    $a['email'], $a['name'], absolute_url('/admin/reset/' . $token),
+                    'لحسابك في لوحة تحكم ' . setting('site_name', 'قطرات الندى'),
+                    'اسم المستخدم بتاعك: ' . $a['username']
+                );
+            }
+            redirect('/admin/forgot?sent=1');
+        }
+    }
+    render('admin/forgot', ['title' => 'نسيت كلمة المرور', 'error' => $error, 'sent' => input('sent') === '1'], 'admin-auth');
+}
+
+function admin_reset(string $token): never
+{
+    // الرابط فيه مفتاح الدخول، فمش عايزينه يتبعت لأي موقع تاني في الـ Referer
+    header('Referrer-Policy: no-referrer');
+    $owner = reset_token_owner('admin', $token);
+    $errors = [];
+    if ($owner && is_post()) {
+        $pw = (string)input('password');
+        if (mb_strlen($pw) < 8) $errors['password'] = 'كلمة المرور لازم تكون 8 حروف على الأقل.';
+        elseif ($pw !== (string)input('confirm_password')) $errors['confirm_password'] = 'كلمتين المرور مش متطابقين.';
+        if (!$errors && reset_token_consume('admin', $token, $owner)) {
+            $hash = password_hash($pw, PASSWORD_DEFAULT);
+            update('admins', $owner, ['password_hash' => $hash]);
+            // البصمة الجديدة بتتحفظ في الجلسة دي بس، فأي جهاز تاني كان داخل بالكلمة القديمة بيتقفل
+            admin_start_session(['id' => $owner, 'password_hash' => $hash]);
+            flash('success', 'تم تغيير كلمة المرور. أي جهاز تاني كان داخل بالكلمة القديمة اتقفل.');
+            redirect('/admin');
+        }
+        if (!$errors) $owner = null; // الرابط اتستخدم في نفس اللحظة من مكان تاني
+    }
+    render('admin/reset', ['title' => 'كلمة مرور جديدة', 'valid' => (bool)$owner, 'errors' => $errors], 'admin-auth');
 }
 
 /* ---------------- الرئيسية ---------------- */
@@ -594,11 +656,16 @@ function admin_settings(): never
     require_admin();
     $errors = [];
     if (is_post()) {
-        // فورم كلمة المرور منفصل: لازم ميوصلش لحفظ الإعدادات، وإلا كل الحقول هتتحفظ فاضية
+        // فورم كلمة المرور وفورم إيميل الاسترجاع منفصلين: لازم ميوصلوش لحفظ الإعدادات، وإلا كل الحقول هتتحفظ فاضية
         if (input('action') === 'password') {
             if (admin_change_own_password($errors)) {
                 flash('success', 'تم تغيير كلمة المرور. أي جهاز تاني كان داخل بالكلمة القديمة اتقفل.');
                 redirect('/admin/settings');
+            }
+        } elseif (input('action') === 'email') {
+            if (admin_change_own_email($errors)) {
+                flash('success', 'تم حفظ إيميل الاسترجاع.');
+                redirect('/admin/settings#recovery');
             }
         } else {
             foreach (settings_fields() as $fields) {
@@ -643,8 +710,27 @@ function admin_change_own_password(array &$errors): bool
 
     $hash = password_hash($new, PASSWORD_DEFAULT);
     update('admins', (int)$me['id'], ['password_hash' => $hash]);
+    reset_tokens_revoke('admin', (int)$me['id']);
     session_regenerate_id(true);
     $_SESSION['admin_pw'] = admin_pw_stamp($hash);
+    return true;
+}
+
+/**
+ * بيغيّر إيميل الاسترجاع للمدير الداخل حالياً من الحقلين email و current_password.
+ * محتاج كلمة المرور الحالية، لأن اللي يتحكم في الإيميل ده يقدر يغيّر كلمة المرور.
+ */
+function admin_change_own_email(array &$errors): bool
+{
+    $me = row('SELECT * FROM admins WHERE id = ?', [admin()['id']]);
+    $email = strtolower(trim((string)input('email')));
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $errors['email'] = 'الإيميل غير صحيح.';
+    elseif ($email !== '' && val('SELECT COUNT(*) FROM admins WHERE email = ? AND id != ?', [$email, $me['id']])) $errors['email'] = 'الإيميل ده متسجل لمدير تاني.';
+    if (!password_verify((string)input('current_password'), $me['password_hash'])) $errors['current_password'] = 'كلمة المرور الحالية غلط.';
+    if ($errors) return false;
+
+    update('admins', (int)$me['id'], ['email' => $email !== '' ? $email : null]);
+    reset_tokens_revoke('admin', (int)$me['id']); // أي رابط اتبعت على الإيميل القديم بيبطل
     return true;
 }
 
@@ -666,14 +752,22 @@ function admin_users(): never
                 flash('success', 'تم تحديث بيانات حسابك.');
                 redirect('/admin/users');
             }
+        } elseif ($action === 'email') {
+            if (admin_change_own_email($errors)) {
+                flash('success', 'تم حفظ إيميل الاسترجاع.');
+                redirect('/admin/users#recovery');
+            }
         } elseif ($action === 'create') {
             $username = strtolower((string)input('username'));
+            $email = strtolower(trim((string)input('email')));
             if (mb_strlen((string)input('name')) < 2) $errors['name'] = 'اكتب الاسم.';
             if (!preg_match('/^[a-z0-9_.]{3,30}$/', $username)) $errors['username'] = 'اسم المستخدم بالإنجليزي (حروف وأرقام) من 3 لـ 30 حرف.';
             elseif (val('SELECT COUNT(*) FROM admins WHERE username = ?', [$username])) $errors['username'] = 'اسم المستخدم موجود قبل كده.';
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $errors['email'] = 'الإيميل غير صحيح.';
+            elseif ($email !== '' && val('SELECT COUNT(*) FROM admins WHERE email = ?', [$email])) $errors['email'] = 'الإيميل ده متسجل لمدير تاني.';
             if (mb_strlen((string)input('password')) < 8) $errors['password'] = 'كلمة المرور 8 حروف على الأقل.';
             if (!$errors) {
-                insert('admins', ['name' => input('name'), 'username' => $username, 'password_hash' => password_hash((string)input('password'), PASSWORD_DEFAULT)]);
+                insert('admins', ['name' => input('name'), 'username' => $username, 'email' => $email !== '' ? $email : null, 'password_hash' => password_hash((string)input('password'), PASSWORD_DEFAULT)]);
                 flash('success', 'تمت إضافة المدير.');
                 redirect('/admin/users');
             }
@@ -681,7 +775,7 @@ function admin_users(): never
     }
     admin_render('users', [
         'title'  => 'المديرين وكلمة المرور',
-        'users'  => rows('SELECT id, name, username, last_login, created_at FROM admins ORDER BY id'),
+        'users'  => rows('SELECT id, name, username, email, last_login, created_at FROM admins ORDER BY id'),
         'errors' => $errors,
         'default_pw' => admin_uses_default_password(),
     ]);
