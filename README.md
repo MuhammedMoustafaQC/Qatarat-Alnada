@@ -52,9 +52,11 @@ php -S localhost:8000 -t public public/index.php
 
 1. GitHub Actions ([.github/workflows/deploy-cpanel.yml](.github/workflows/deploy-cpanel.yml)) بيكلم cPanel API.
 2. cPanel بيسحب `master` في الريبو بتاعه.
-3. cPanel بينفذ [.cpanel.yml](.cpanel.yml)، اللي بينسخ `app` و`views` و`public` و`.htaccess` لـ `public_html`.
+3. cPanel بينفذ [.cpanel.yml](.cpanel.yml)، اللي بيشغّل [deploy/cpanel-deploy.sh](deploy/cpanel-deploy.sh). السكريبت ده بينسخ `app` و`views` و`public` لـ `public_html`.
 
-قاعدة البيانات والصور المرفوعة مبتتلمسش في النشر.
+حاجات النشر مبيلمسهاش:
+- قاعدة البيانات والصور المرفوعة.
+- ملف `public_html/.htaccess` مبيتكتبش فوقه. قواعد الموقع بتتحط جوه بلوك `# BEGIN Qatarat-Alnada` / `# END Qatarat-Alnada`، وأي حاجة تانية cPanel كاتبها (زي إصدار PHP) بتفضل زي ما هي. متعدلش جوه البلوك ده، لأنه بيتكتب من جديد مع كل نشر.
 
 ### الإعداد لأول مرة
 

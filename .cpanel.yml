@@ -1,14 +1,6 @@
 ---
 # نشر الموقع من ريبو cPanel (~/repositories/Qatarat-Alnada) إلى public_html.
-# الأوامر بتتنفذ من جذر الريبو على السيرفر.
-# قاعدة البيانات (storage/database.sqlite) والصور المرفوعة (public/uploads) مش في الريبو،
-# والنسخ ده مبيمسحش حاجة، فالنشر مبيلمسهمش أبداً.
+# الأوامر بتتنفذ من جذر الريبو على السيرفر. التفاصيل في deploy/cpanel-deploy.sh
 deployment:
   tasks:
-    - export DEPLOYPATH="${HOME:-/home/$(id -un)}/public_html"
-    - /bin/mkdir -p "$DEPLOYPATH/storage" "$DEPLOYPATH/public/uploads"
-    - /bin/cp -R app "$DEPLOYPATH/"
-    - /bin/cp -R views "$DEPLOYPATH/"
-    - /bin/cp -R public "$DEPLOYPATH/"
-    - /bin/cp .htaccess "$DEPLOYPATH/"
-    - /bin/cp storage/.htaccess storage/.gitkeep "$DEPLOYPATH/storage/"
+    - /bin/bash deploy/cpanel-deploy.sh
