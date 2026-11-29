@@ -1,0 +1,6 @@
+# ملفات اتشالت من المشروع. الرفع مبيمسحش حاجة من السيرفر، فالنشر بيمسح الملفات دي من public_html.
+# مسار واحد في كل سطر بالنسبة لـ public_html. الفولدر بينتهي بـ / وبيتمسح بس لو فاضي.
+# ممنوع storage/ و public/uploads/ لأن فيهم قاعدة البيانات والصور المرفوعة.
+app/catalog/products.json
+app/catalog/
+views/admin/import.php

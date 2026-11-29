@@ -66,7 +66,6 @@ $routes = [
     ['GET',      '/admin',                      'admin_dashboard'],
     ['GET',      '/admin/products',             'admin_products'],
     ['GET|POST', '/admin/products/new',         'admin_product_form'],
-    ['GET|POST', '/admin/products/import',      'admin_import'],
     ['GET|POST', '/admin/products/{id}/edit',   'admin_product_form'],
     ['POST',     '/admin/products/{id}/toggle', 'admin_product_toggle'],
     ['POST',     '/admin/products/{id}/delete', 'admin_product_delete'],

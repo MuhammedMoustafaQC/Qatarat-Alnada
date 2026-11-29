@@ -16,10 +16,7 @@
         </select>
         <button class="btn btn-light btn-sm"><?= icon('search', 16) ?> بحث</button>
     </form>
-    <div class="toolbar-actions">
-        <?php if (is_file(__DIR__ . '/../../app/catalog/products.json')): ?><a href="<?= url('/admin/products/import') ?>" class="btn btn-light"><?= icon('box', 18) ?> استيراد منتجات جاهزة</a><?php endif; ?>
-        <a href="<?= url('/admin/products/new') ?>" class="btn btn-primary"><?= icon('plus', 18) ?> إضافة منتج</a>
-    </div>
+    <a href="<?= url('/admin/products/new') ?>" class="btn btn-primary"><?= icon('plus', 18) ?> إضافة منتج</a>
 </div>
 
 <section class="panel panel-flush">

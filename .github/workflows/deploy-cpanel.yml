@@ -95,12 +95,27 @@ jobs:
           printf '%s\n' "-get public_html/.htaccess $RUNNER_TEMP/server.htaccess" | sftp_batch
           bash deploy/merge-htaccess.sh "$RUNNER_TEMP/server.htaccess" .htaccess > "$site/.htaccess"
 
-          echo "2) Uploading app, views, public and storage (nothing on the server is deleted) ..."
+          # الملفات اللي اتشالت من المشروع (deploy/removed-files.txt) بتتمسح في نفس الاتصال بعد الرفع.
+          # "-" قبل الأمر معناها لو الملف اتمسح قبل كده يكمّل عادي.
+          removals=()
+          while IFS= read -r p || [ -n "$p" ]; do
+            p="${p%$'\r'}"
+            case "$p" in ''|'#'*) continue ;; esac
+            case "$p" in
+              /*|*..*|storage*|public/uploads*|*[!A-Za-z0-9._/-]*)
+                echo "::error::deploy/removed-files.txt: refusing to delete '$p'"; exit 1 ;;
+            esac
+            if [ "${p%/}" != "$p" ]; then removals+=("-rmdir public_html/${p%/}"); else removals+=("-rm public_html/$p"); fi
+          done < deploy/removed-files.txt
+
+          echo "2) Uploading app, views, public and storage, then removing ${#removals[@]} old paths ..."
           printf '%s\n' "lcd $site" \
             "put -R app public_html" "put -R views public_html" \
-            "put -R public public_html" "put -R storage public_html" | sftp_batch > "$RUNNER_TEMP/upload.log"
+            "put -R public public_html" "put -R storage public_html" \
+            "${removals[@]}" | sftp_batch > "$RUNNER_TEMP/upload.log"
           # sftp في batch mode مبيطبعش سطر لكل ملف، فالعدد من الفولدر المحلي اللي اترفع كله
           echo "   uploaded $(find "$site" -type f ! -path "$site/.htaccess" | wc -l) files"
+          # لو ظهر فوق "not found" أو "Couldn't remove" لملف من القايمة، يبقى اتمسح في نشر قبل كده
 
           # في الآخر: في أول نشر، الموقع مش بيظهر غير بعد ما الكود كله يوصل
           echo "3) Uploading the merged .htaccess ..."

@@ -15,11 +15,6 @@
     // إرسال تلقائي عند تغيير القائمة
     $$('[data-autosubmit]').forEach((s) => s.addEventListener('change', () => s.form.submit()));
 
-    // استيراد المنتجات: اختيار الكل
-    $$('[data-check-all]').forEach((all) => all.addEventListener('change', () => {
-        $$('[data-import-item]', all.form).forEach((c) => { c.checked = all.checked; });
-    }));
-
     // صف الجدول كله رابط
     $$('tr[data-href]').forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.closest('a, button, input, select, form')) return;
