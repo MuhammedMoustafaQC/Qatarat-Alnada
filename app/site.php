@@ -61,6 +61,30 @@ function banners(string $position): array
     return $all[$position] ?? [];
 }
 
+/**
+ * ترشيحات «اختار الفلتر المناسب». المفاتيح هي اللي site.js بيستخدمها. لو المنتج التجريبي بالاسم ده
+ * مخفي، بناخد أقرب منتج حقيقي من نفس النوع، ولو مفيش بنسيب المفتاح والسكريبت بيختار غيره.
+ */
+function finder_products(): array
+{
+    $like = fn(string ...$words) => '(' . implode(' OR ', array_map(fn($w) => "p.name LIKE '%$w%'", $words)) . ')';
+    $picks = [
+        'ro-7-taiwan'     => "c.slug = 'filters-7-stages' AND " . $like('تايوان'),
+        'ro-7-pump'       => "c.slug = 'filters-7-stages' AND " . $like('موتور', 'ماتور', 'مضخة'),
+        'ro-7-alkaline'   => "c.slug = 'filters-7-stages' AND " . $like('ألكالاين', 'الكالين', 'قلوي'),
+        'ro-5-classic'    => "c.slug = 'filters-5-stages'",
+        'jumbo-20-triple' => "c.slug = 'whole-house' AND " . $like('جامبو'),
+        'water-softener'  => "c.slug = 'whole-house' AND " . $like('سوفتنر'),
+    ];
+    $out = [];
+    foreach ($picks as $slug => $where) {
+        $p = row(product_select() . ' WHERE p.is_active = 1 AND p.slug = ?', [$slug])
+            ?: row(product_select() . " WHERE p.is_active = 1 AND $where ORDER BY p.sales_count DESC, p.id LIMIT 1");
+        if ($p) $out[$slug] = $p;
+    }
+    return $out;
+}
+
 function site_home(): never
 {
     $showcase = row('SELECT * FROM categories WHERE slug = ? AND is_active = 1', [setting('home_showcase_category')]);
@@ -73,7 +97,7 @@ function site_home(): never
         'offers'      => rows(product_select() . ' WHERE p.is_active = 1 AND p.old_price > p.price ORDER BY (p.old_price - p.price) / p.old_price DESC LIMIT 12'),
         'plants'      => rows(product_select() . " WHERE p.is_active = 1 AND c.slug = 'ro-plants' ORDER BY p.price LIMIT 2"),
         // ترشيحات "اختار الفلتر المناسب" — لو منتج اتمسح بيتشال من الترشيحات تلقائياً
-        'finder'      => array_column(rows(product_select() . " WHERE p.is_active = 1 AND p.slug IN ('ro-7-taiwan','ro-7-pump','ro-5-classic','jumbo-20-triple','water-softener','ro-7-alkaline')"), null, 'slug'),
+        'finder'      => finder_products(),
         'showcase'    => $showcase,
         'showcaseSub' => $showcase ? rows('SELECT * FROM categories WHERE parent_id = ? AND is_active = 1 ORDER BY sort_order, id', [$showcase['id']]) : [],
         'brands'      => nav_brands(),

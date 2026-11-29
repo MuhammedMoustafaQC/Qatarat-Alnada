@@ -270,6 +270,10 @@ td.actions > * { display: inline-flex; vertical-align: middle; }
 }
 .filters input:focus, .filters select:focus, .inline-form select:focus { border-color: var(--aqua); box-shadow: var(--ring); }
 .filters input[type=search] { width: 280px; max-width: 100%; }
+.toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.import-actions { display: flex; align-items: center; gap: 12px 22px; flex-wrap: wrap; }
+.import-actions .field-hint { flex: 1 1 260px; margin: 0; }
+.import-form .panel-head h2 small { font-weight: 400; }
 .pills { display: inline-flex; gap: 2px; flex-wrap: wrap; margin-bottom: 16px; padding: 3px; background: var(--mist-2); border-radius: 12px; }
 .pills a { padding: 6px 14px; border-radius: 9px; color: var(--muted); font-weight: 500; font-size: .86rem; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s; }
 .pills a:hover { color: var(--ink); }

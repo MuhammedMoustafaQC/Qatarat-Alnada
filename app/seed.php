@@ -188,3 +188,19 @@ function seed(PDO $pdo): void
 
     $pdo->commit();
 }
+
+/**
+ * المنتجات والماركات التجريبية اللي seed() بيضيفها — صفحة استيراد المنتجات بتخفيها
+ * لما المنتجات الحقيقية تتضاف. لو غيّرت المنتجات التجريبية فوق، عدّل القايمة دي.
+ */
+function demo_catalog(): array
+{
+    return [
+        'products' => [
+            'ro-7-taiwan', 'ro-7-pump', 'ro-7-alkaline', 'ro-5-classic', 'ro-5-korean', 'cartridges-set-3',
+            'pp-sediment-10', 'membrane-75', 'membrane-100', 'booster-pump-24v', 'faucet-stainless', 'tds-meter',
+            'jumbo-20-single', 'jumbo-20-triple', 'water-softener', 'cooler-hot-cold', 'ro-plant-400', 'ro-plant-1000',
+        ],
+        'brands' => ['qatarat', 'aquanova', 'bluewave', 'hydropro', 'clearflow', 'puredrop'],
+    ];
+}

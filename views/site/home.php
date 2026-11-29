@@ -5,7 +5,7 @@ $bigCat = $categories[0] ?? null;
 $restCats = array_values(array_filter(array_slice($categories, 1), fn($c) => $c['slug'] !== 'offers'));
 $finderData = [];
 foreach ($finder as $slug => $fp) {
-    $finderData[$slug] = ['name' => $fp['name'], 'url' => url('/product/' . $slug), 'image' => img($fp['image']), 'price' => money($fp['price'])];
+    $finderData[$slug] = ['name' => $fp['name'], 'url' => url('/product/' . $fp['slug']), 'image' => img($fp['image']), 'price' => money($fp['price'])];
 }
 $stages = [
     ['ترسيب PP', 'بيحجز الرمل والصدأ لحد 5 ميكرون'],

@@ -318,6 +318,121 @@ function admin_product_delete(string $id): never
     redirect('/admin/products');
 }
 
+/* ---------------- استيراد المنتجات الجاهزة (app/catalog/products.json) ---------------- */
+
+function catalog_file(): array
+{
+    $path = __DIR__ . '/catalog/products.json';
+    $c = is_file($path) ? json_decode((string)file_get_contents($path), true) : null;
+    return is_array($c) ? $c + ['categories' => [], 'brands' => [], 'products' => []] : ['categories' => [], 'brands' => [], 'products' => []];
+}
+
+/** المنتجات اللي اتضافت قبل كده (بالمفتاح، حتى لو اسمها اتغير بعدين) */
+function catalog_imported_keys(): array
+{
+    return json_decode((string)val("SELECT value FROM settings WHERE key = 'catalog_imported'"), true) ?: [];
+}
+
+function catalog_category_id(array $defs, string $slug): ?int
+{
+    if ($id = val('SELECT id FROM categories WHERE slug = ?', [$slug])) return (int)$id;
+    $d = $defs[$slug] ?? null;
+    if (!$d) return null;
+    $parent = $d['parent'] ? catalog_category_id($defs, $d['parent']) : null;
+    $sort = (int)val('SELECT COALESCE(MAX(sort_order), 0) FROM categories WHERE parent_id IS ?', [$parent]) + 1;
+    return insert('categories', ['name' => $d['name'], 'slug' => $slug, 'image' => $d['image'] ?? null, 'parent_id' => $parent, 'sort_order' => $sort]);
+}
+
+function catalog_brand_id(array $names, string $slug): ?int
+{
+    if ($id = val('SELECT id FROM brands WHERE slug = ?', [$slug])) return (int)$id;
+    if (!isset($names[$slug])) return null;
+    $sort = (int)val('SELECT COALESCE(MAX(sort_order), 0) FROM brands') + 1;
+    return insert('brands', ['name' => $names[$slug], 'slug' => $slug, 'sort_order' => $sort]);
+}
+
+/** عدد المنتجات التجريبية (من seed) اللي لسه ظاهرة في الموقع */
+function demo_visible_count(): int
+{
+    require_once __DIR__ . '/seed.php';
+    $slugs = demo_catalog()['products'];
+    return (int)val('SELECT COUNT(*) FROM products WHERE is_active = 1 AND slug IN (' . implode(',', array_fill(0, count($slugs), '?')) . ')', $slugs);
+}
+
+/** يخفي المنتجات التجريبية، والماركات التجريبية اللي مبقاش فيها منتج ظاهر. مبيمسحش حاجة. */
+function hide_demo_catalog(): int
+{
+    require_once __DIR__ . '/seed.php';
+    $d = demo_catalog();
+    $in = fn(array $a) => implode(',', array_fill(0, count($a), '?'));
+    $n = q('UPDATE products SET is_active = 0 WHERE is_active = 1 AND slug IN (' . $in($d['products']) . ')', $d['products'])->rowCount();
+    q('UPDATE brands SET is_active = 0 WHERE slug IN (' . $in($d['brands']) . ') AND NOT EXISTS (SELECT 1 FROM products p WHERE p.brand_id = brands.id AND p.is_active = 1)', $d['brands']);
+    return $n;
+}
+
+function admin_import(): never
+{
+    require_admin();
+    $c = catalog_file();
+    $done = array_flip(catalog_imported_keys());
+    // منتج "موجود" لو اتضاف بالاستيراد قبل كده، أو فيه منتج بنفس الاسم
+    $exists = fn(array $p) => isset($done[$p['key']]) || val('SELECT 1 FROM products WHERE slug = ?', [slugify($p['name'])]);
+
+    if (is_post()) {
+        $want = array_flip(array_map('strval', (array)($_POST['keys'] ?? [])));
+        $active = input('active') ? 1 : 0;
+        $added = 0;
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            foreach ($c['products'] as $p) {
+                if (!isset($want[$p['key']]) || $exists($p)) continue;
+                $now = date('Y-m-d H:i:s');
+                insert('products', [
+                    'category_id'       => catalog_category_id($c['categories'], $p['category']),
+                    'brand_id'          => catalog_brand_id($c['brands'], $p['brand']),
+                    'name'              => $p['name'],
+                    'slug'              => unique_slug('products', $p['name']),
+                    'short_description' => $p['short_description'],
+                    'description'       => $p['description'],
+                    'specs'             => $p['specs'],
+                    'price'             => (float)$p['price'],
+                    'old_price'         => $p['old_price'] !== null && $p['old_price'] > $p['price'] ? (float)$p['old_price'] : null,
+                    'stock'             => $p['in_stock'] ? 10 : 0,
+                    'image'             => $p['image'],
+                    'gallery'           => json_encode($p['gallery'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'is_express'        => 0,
+                    'is_active'         => $active,
+                    'created_at'        => $now,
+                    'updated_at'        => $now,
+                ]);
+                $done[$p['key']] = true;
+                $added++;
+            }
+            save_setting('catalog_imported', json_encode(array_keys($done)));
+            $hidden = input('hide_demo') ? hide_demo_catalog() : 0;
+            $pdo->commit();
+        } catch (Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+        $msg = [];
+        if ($added) $msg[] = "اتضاف $added منتج" . ($active ? '' : ' (مخفيين لحد ما تراجعهم وتظهرهم)');
+        if ($hidden) $msg[] = "اتخفى $hidden منتج تجريبي";
+        flash('success', $msg ? implode('، و', $msg) . '.' : 'مفيش منتجات جديدة اتضافت.');
+        redirect($msg ? '/admin/products' : '/admin/products/import');
+    }
+
+    $items = array_map(fn($p) => $p + ['exists' => (bool)$exists($p)], $c['products']);
+    admin_render('import', [
+        'title'      => 'استيراد منتجات جاهزة',
+        'demo'       => demo_visible_count(),
+        'items'      => $items,
+        'brands'     => $c['brands'],
+        'categories' => array_map(fn($d) => $d['name'], $c['categories']),
+    ]);
+}
+
 /* ---------------- الأقسام ---------------- */
 
 function admin_categories(): never
