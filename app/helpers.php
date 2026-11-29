@@ -223,6 +223,14 @@ function csrf_field(): string
 
 function verify_csrf(): void
 {
+    // لو الطلب أكبر من post_max_size، PHP بيرمي الفورم كله ($_POST و $_FILES بيوصلوا فاضيين)
+    $postMax = ini_bytes((string)ini_get('post_max_size'));
+    if (!$_POST && !$_FILES && $postMax > 0 && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $postMax) {
+        $msg = 'الملف اللي رفعته حجمه كبير. اختار صورة أصغر وحاول تاني.';
+        if (wants_json()) json_out(['ok' => false, 'message' => $msg], 413);
+        flash('error', $msg);
+        back();
+    }
     $t = $_POST['_csrf'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!is_string($t) || !hash_equals(csrf_token(), $t)) {
         if (wants_json()) json_out(['ok' => false, 'message' => 'انتهت صلاحية الصفحة، حدّث الصفحة وحاول تاني.'], 419);
@@ -394,6 +402,93 @@ function delete_upload(?string $path): void
     }
 }
 
+/* ---------------- صور إثبات الدفع ----------------
+ * بتتحفظ في storage/payments، مش في public/uploads، لأن فيها أرقام وأسامي العملاء.
+ * الفولدر مقفول قدام الزوار، والصورة مبتتفتحش غير من لوحة التحكم (admin_order_proof).
+ * الصورة بتتحفظ باسم مؤقت (p-...) أول ما العميل يرفعها، علشان لو فيه غلط في باقي الفورم ميرفعهاش تاني،
+ * وبتاخد اسم الطلب لما الطلب يتسجل. الأسماء المؤقتة اللي عدّى عليها يومين بتتمسح.
+ */
+
+const PAYMENT_PROOF_TYPES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+
+function payment_proof_dir(): string
+{
+    return dirname((string)config('db_path')) . '/payments';
+}
+
+/** المسار الكامل لصورة إثبات الدفع، أو null لو الاسم مش سليم أو الملف مش موجود */
+function payment_proof_path(?string $name): ?string
+{
+    if (!$name || !preg_match('/^[a-z0-9-]+\.(jpg|png|webp)$/', $name)) return null;
+    $path = payment_proof_dir() . '/' . $name;
+    return is_file($path) ? $path : null;
+}
+
+/** حجم بالبايت من صيغة php.ini (زي 8M)؛ 0 يعني من غير حد */
+function ini_bytes(string $v): int
+{
+    $v = trim($v);
+    $n = (int)$v;
+    return match (strtolower(substr($v, -1))) { 'g' => $n << 30, 'm' => $n << 20, 'k' => $n << 10, default => $n };
+}
+
+/** أكبر حجم صورة ممكن السيرفر يستقبله: الأصغر بين إعداد الموقع وحدود PHP */
+function max_upload_bytes(): int
+{
+    $limits = [(int)config('upload_max_size')];
+    if ($u = ini_bytes((string)ini_get('upload_max_filesize'))) $limits[] = $u;
+    if ($p = ini_bytes((string)ini_get('post_max_size'))) $limits[] = $p - 64 * 1024; // مكان لباقي بيانات الفورم
+    return max(64 * 1024, min($limits));
+}
+
+/**
+ * بيحفظ صورة إثبات الدفع من $_FILES باسم مؤقت ويرجّع الاسم، أو null لو العميل مختارش صورة.
+ * @throws RuntimeException برسالة للعميل
+ */
+function save_payment_proof(?array $file): ?string
+{
+    $err = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if (is_array($err) || $err === UPLOAD_ERR_NO_FILE) return null;
+    $mb = rtrim(rtrim(number_format(max_upload_bytes() / 1048576, 1), '0'), '.');
+    if (in_array($err, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || ($file['size'] ?? 0) > max_upload_bytes()) {
+        throw new RuntimeException("حجم الصورة أكبر من $mb ميجا. اختار صورة أصغر أو سكرين شوت.");
+    }
+    if ($err !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) throw new RuntimeException('الصورة مترفعتش كاملة، اختارها تاني.');
+
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+    $size = @getimagesize($file['tmp_name']);
+    if (!isset(PAYMENT_PROOF_TYPES[$mime]) || !$size || ($size['mime'] ?? '') !== $mime) {
+        throw new RuntimeException('الملف لازم يكون صورة (JPG أو PNG أو WEBP).');
+    }
+
+    $dir = payment_proof_dir();
+    if (!is_dir($dir)) mkdir($dir, 0775, true);
+    foreach (glob($dir . '/p-*') ?: [] as $old) {
+        if (filemtime($old) < time() - 2 * 86400) @unlink($old);
+    }
+    $name = 'p-' . bin2hex(random_bytes(12)) . '.' . PAYMENT_PROOF_TYPES[$mime];
+    if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $name)) throw new RuntimeException('تعذر حفظ الصورة، حاول تاني.');
+    return $name;
+}
+
+/**
+ * بيدّي الصورة المؤقتة اسم الطلب ويرجّع الاسم الجديد.
+ * @throws RuntimeException
+ */
+function attach_payment_proof(string $pending, string $orderCode): string
+{
+    $from = payment_proof_path($pending);
+    if (!$from || !str_starts_with($pending, 'p-')) throw new RuntimeException('صورة التحويل مش موجودة، ارفعها تاني.');
+    $name = strtolower($orderCode) . '-' . bin2hex(random_bytes(8)) . '.' . pathinfo($pending, PATHINFO_EXTENSION);
+    if (!rename($from, payment_proof_dir() . '/' . $name)) throw new RuntimeException('تعذر حفظ صورة التحويل، حاول تاني.');
+    return $name;
+}
+
+function delete_payment_proof(?string $name): void
+{
+    if ($path = payment_proof_path($name)) @unlink($path);
+}
+
 /* ---------------- بيانات ثابتة ---------------- */
 
 function governorates(): array
@@ -431,11 +526,40 @@ function service_types(): array
     return ['تركيب فلتر جديد', 'تغيير شمعات', 'صيانة فلتر', 'تحليل مياه مجاني', 'استشارة محطة تحلية'];
 }
 
+/** طرق الدفع اللي بتظهر للعميل في صفحة إتمام الطلب */
 function payment_methods(): array
 {
     $m = ['cod' => 'الدفع عند الاستلام'];
-    if (setting('enable_wallet', '1') === '1') $m['wallet'] = 'فودافون كاش / إنستاباي';
+    if (setting('enable_wallet', '1') === '1') {
+        if (payment_account('vodafone_cash') !== '') $m['vodafone_cash'] = 'فودافون كاش';
+        if (payment_account('instapay') !== '') $m['instapay'] = 'إنستاباي';
+    }
     return $m;
+}
+
+/** اسم طريقة الدفع لأي طلب، حتى لو الطريقة اتقفلت من الإعدادات. "wallet" للطلبات القديمة قبل ما فودافون كاش وإنستاباي يتفصلوا */
+function payment_label(?string $method): string
+{
+    return [
+        'cod'           => 'الدفع عند الاستلام',
+        'vodafone_cash' => 'فودافون كاش',
+        'instapay'      => 'إنستاباي',
+        'wallet'        => 'فودافون كاش / إنستاباي',
+    ][$method] ?? (string)$method;
+}
+
+/** طرق الدفع اللي العميل بيحوّل فيها قبل الطلب ولازم يرفع صورة التحويل */
+function is_transfer_payment(?string $method): bool
+{
+    return in_array($method, ['vodafone_cash', 'instapay', 'wallet'], true);
+}
+
+/** الرقم أو الحساب اللي العميل يحوّل عليه. إنستاباي بيستخدم رقم فودافون كاش لو حسابه مش متحدد */
+function payment_account(string $method): string
+{
+    $wallet = trim((string)setting('wallet_number'));
+    if ($method === 'instapay') return trim((string)setting('instapay_address')) ?: $wallet;
+    return $wallet;
 }
 
 function status_badge(string $status, array $map): string

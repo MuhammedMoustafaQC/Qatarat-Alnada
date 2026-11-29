@@ -1,7 +1,7 @@
 <?php $f = fn($k, $d = '') => e($form[$k] ?? $d); ?>
 <div class="container page-wrap">
     <?= view('partials/steps', ['step' => 2]) ?>
-    <form method="post" class="checkout-layout" novalidate>
+    <form method="post" class="checkout-layout" enctype="multipart/form-data" novalidate>
         <?= csrf_field() ?>
         <div class="card form-card">
             <h3><?= icon('truck', 20) ?> تفاصيل الشحن</h3>
@@ -22,14 +22,42 @@
                 <label class="field span-2"><span>ملاحظات</span><textarea name="notes" rows="2" placeholder="مثلاً: ميعاد مناسب للتوصيل أو التركيب"><?= $f('notes') ?></textarea></label>
             </div>
             <h3><?= icon('cash', 20) ?> طريقة الدفع</h3>
+            <?php
+            $methods = payment_methods();
+            $pm = $form['payment_method'] ?? 'cod';
+            if (!isset($methods[$pm])) $pm = 'cod';
+            $transferKeys = array_values(array_filter(array_keys($methods), 'is_transfer_payment'));
+            ?>
             <div class="pay-options">
-                <?php $pm = $form['payment_method'] ?? 'cod'; foreach (payment_methods() as $k => $label): ?>
+                <?php foreach ($methods as $k => $label): ?>
                 <label class="pay-option">
                     <input type="radio" name="payment_method" value="<?= e($k) ?>" <?= $pm === $k ? 'checked' : '' ?>>
-                    <span><b><?= e($label) ?></b><small><?= $k === 'cod' ? 'ادفع كاش للمندوب لما الطلب يوصلك.' : 'حوّل على رقم ' . e(setting('wallet_number')) . ' وابعت صورة التحويل على واتساب.' ?></small></span>
+                    <span>
+                        <b><?= e($label) ?></b>
+                        <?php if (is_transfer_payment($k)): ?>
+                            <small>حوّل <b><?= money($cart['total']) ?></b> على <b dir="ltr"><?= e(payment_account($k)) ?></b>، وبعدين ارفع صورة التحويل.</small>
+                        <?php else: ?>
+                            <small>ادفع كاش للمندوب لما الطلب يوصلك.</small>
+                        <?php endif; ?>
+                    </span>
                 </label>
                 <?php endforeach; ?>
             </div>
+            <?php if ($transferKeys): ?>
+            <div class="pay-proof" data-pay-proof data-methods="<?= e(implode(',', $transferKeys)) ?>" data-max-bytes="<?= (int)$maxUpload ?>"<?= is_transfer_payment($pm) ? '' : ' hidden' ?>>
+                <label class="field">
+                    <span>صورة إثبات التحويل *</span>
+                    <input type="file" name="payment_proof" accept="image/jpeg,image/png,image/webp" class="<?= inv($errors, 'payment_proof') ?>" data-proof-input>
+                    <?= err($errors, 'payment_proof') ?>
+                    <small class="field-err" data-proof-error hidden></small>
+                    <?php if ($proofKept && !isset($errors['payment_proof'])): ?>
+                        <small class="ok" data-proof-kept><?= icon('check', 14) ?> صورة التحويل اللي اخترتها محفوظة، مش محتاج ترفعها تاني. لو عايز تغيّرها اختار صورة تانية.</small>
+                    <?php endif; ?>
+                    <small class="field-hint">صورة بس (JPG أو PNG أو WEBP): سكرين شوت من رسالة التحويل أو من التطبيق، يظهر فيها المبلغ ورقم العملية.</small>
+                </label>
+                <img class="pay-proof-preview" alt="صورة التحويل اللي اخترتها" data-proof-preview hidden>
+            </div>
+            <?php endif; ?>
         </div>
         <aside class="summary card">
             <h3>طلبك</h3>

@@ -108,7 +108,7 @@ $fmtShort = fn($n) => $n >= 1000 ? rtrim(rtrim(number_format($n / 1000, 1), '0')
         <?php if ($recent): ?>
         <div class="table-wrap">
             <table class="table">
-                <thead><tr><th>رقم الطلب</th><th>العميل</th><th>المحافظة</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th></tr></thead>
+                <thead><tr><th>رقم الطلب</th><th>العميل</th><th>المحافظة</th><th>الإجمالي</th><th>الدفع</th><th>الحالة</th><th>التاريخ</th></tr></thead>
                 <tbody>
                 <?php foreach ($recent as $o): ?>
                     <tr class="row-link" data-href="<?= url('/admin/orders/' . $o['id']) ?>">
@@ -116,6 +116,7 @@ $fmtShort = fn($n) => $n >= 1000 ? rtrim(rtrim(number_format($n / 1000, 1), '0')
                         <td><?= e($o['customer_name']) ?><br><small class="muted" dir="ltr"><?= e($o['phone']) ?></small></td>
                         <td><?= e($o['governorate']) ?></td>
                         <td><b><?= money($o['total']) ?></b></td>
+                        <td><small><?= e(payment_label($o['payment_method'])) ?></small><?php if ($o['payment_proof']): ?><br><small class="badge badge-info" title="العميل رفع صورة التحويل">صورة التحويل</small><?php endif; ?></td>
                         <td><?= status_badge($o['status'], order_statuses()) ?></td>
                         <td><small><?= e(ar_date($o['created_at'])) ?></small></td>
                     </tr>

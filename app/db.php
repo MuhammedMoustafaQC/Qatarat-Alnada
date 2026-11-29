@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS orders (
     address        TEXT,
     notes          TEXT,
     payment_method TEXT DEFAULT 'cod',
+    payment_proof  TEXT,
     subtotal       REAL DEFAULT 0,
     shipping       REAL DEFAULT 0,
     total          REAL DEFAULT 0,
@@ -321,6 +322,8 @@ SQL);
         'rating_avg' => 'REAL DEFAULT 0', 'rating_count' => 'INTEGER DEFAULT 0',
     ] as $c => $d) add_column($pdo, 'products', $c, $d);
     add_column($pdo, 'orders', 'customer_id', 'INTEGER REFERENCES customers(id) ON DELETE SET NULL');
+    // اسم صورة إثبات الدفع في storage/payments (فودافون كاش / إنستاباي)
+    add_column($pdo, 'orders', 'payment_proof', 'TEXT');
     // إيميل استرجاع كلمة مرور لوحة التحكم (NULL لو مش متحدد، عشان الفهرس الفريد يقبل أكتر من مدير من غير إيميل)
     add_column($pdo, 'admins', 'email', 'TEXT');
 

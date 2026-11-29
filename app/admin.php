@@ -443,11 +443,32 @@ function admin_order_status(string $id): never
     redirect('/admin/orders/' . $o['id']);
 }
 
+/** صورة إثبات الدفع. مبتتفتحش غير للمدير، لأن الفولدر بتاعها مقفول قدام الزوار */
+function admin_order_proof(string $id): never
+{
+    require_admin();
+    $o = row('SELECT code, payment_proof FROM orders WHERE id = ?', [(int)$id]);
+    $path = payment_proof_path($o['payment_proof'] ?? null);
+    $mime = $path ? (new finfo(FILEINFO_MIME_TYPE))->file($path) : '';
+    if (!isset(PAYMENT_PROOF_TYPES[$mime])) {
+        http_response_code(404);
+        exit('الصورة غير موجودة.');
+    }
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . filesize($path));
+    header('Content-Disposition: inline; filename="' . preg_replace('/[^A-Za-z0-9-]/', '', $o['code']) . '-payment.' . PAYMENT_PROOF_TYPES[$mime] . '"');
+    header('Cache-Control: private, no-store');
+    header("Content-Security-Policy: default-src 'none'; img-src 'self'");
+    readfile($path);
+    exit;
+}
+
 function admin_order_delete(string $id): never
 {
     require_admin();
     $o = find_or_404('orders', $id);
     q('DELETE FROM orders WHERE id = ?', [$o['id']]);
+    delete_payment_proof($o['payment_proof'] ?? null);
     flash('success', 'تم حذف الطلب.');
     redirect('/admin/orders');
 }
@@ -631,8 +652,9 @@ function settings_fields(): array
             'shipping_fee'       => ['مصاريف الشحن (ج.م)', 'number'],
             'free_shipping_min'  => ['شحن مجاني للطلبات أكبر من (ج.م) — 0 لإلغائه', 'number'],
             'express_label'      => ['نص شارة التوصيل السريع (مثلاً: بكرة)', 'text'],
-            'enable_wallet'      => ['تفعيل الدفع بفودافون كاش / إنستاباي', 'checkbox'],
-            'wallet_number'      => ['رقم المحفظة / إنستاباي', 'text'],
+            'enable_wallet'      => ['تفعيل الدفع بفودافون كاش / إنستاباي (العميل بيرفع صورة التحويل مع الطلب)', 'checkbox'],
+            'wallet_number'      => ['رقم فودافون كاش', 'text'],
+            'instapay_address'   => ['حساب إنستاباي (عنوان IPA أو رقم) — لو فاضي هيظهر رقم فودافون كاش', 'text'],
             'installment_months' => ['عدد شهور التقسيط الافتراضي', 'number'],
             'installment_note'   => ['نص التقسيط في صفحة المنتج', 'text'],
         ],

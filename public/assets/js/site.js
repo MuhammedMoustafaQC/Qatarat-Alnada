@@ -398,4 +398,84 @@
     }
 
     $$('[data-autohide]').forEach((a) => setTimeout(() => { a.style.transition = 'opacity .4s'; a.style.opacity = '0'; setTimeout(() => a.remove(), 400); }, 5000));
+
+    /* ---------- الدفع بالتحويل: رفع صورة التحويل ---------- */
+    const proofBox = $('[data-pay-proof]');
+    if (proofBox) {
+        const form = proofBox.closest('form');
+        const input = $('[data-proof-input]', proofBox);
+        const errBox = $('[data-proof-error]', proofBox);
+        const preview = $('[data-proof-preview]', proofBox);
+        const transfer = proofBox.dataset.methods.split(',');
+        const maxBytes = +proofBox.dataset.maxBytes || 4 * 1048576;
+        const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+        let busy = false;
+
+        // إظهار الرفع مع فودافون كاش وإنستاباي بس
+        const sync = () => {
+            const m = $('input[name="payment_method"]:checked', form);
+            proofBox.hidden = !(m && transfer.includes(m.value));
+        };
+        $$('input[name="payment_method"]', form).forEach((r) => r.addEventListener('change', sync));
+        sync();
+
+        const showError = (msg) => {
+            errBox.textContent = msg;
+            errBox.hidden = !msg;
+            input.classList.toggle('is-invalid', !!msg);
+        };
+        const setFile = (file) => {
+            try {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                input.files = dt.files;
+                return true;
+            } catch (e) { return false; }
+        };
+        // الصور الكبيرة (صور الكاميرا) بتتصغّر لـ JPEG قبل الرفع، علشان ترفع بسرعة وتعدي حد السيرفر
+        const shrink = (file) => new Promise((resolve) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+                const c = document.createElement('canvas');
+                c.width = Math.round(img.naturalWidth * k);
+                c.height = Math.round(img.naturalHeight * k);
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.drawImage(img, 0, 0, c.width, c.height);
+                c.toBlob((b) => resolve(b ? new File([b], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : null), 'image/jpeg', 0.85);
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+            img.src = url;
+        });
+
+        input.addEventListener('change', async () => {
+            showError('');
+            preview.hidden = true;
+            let file = input.files && input.files[0];
+            if (!file) return;
+            const kept = $('[data-proof-kept]', proofBox);
+            if (kept) kept.hidden = true;
+
+            const okType = allowed.includes(file.type);
+            if (!okType || file.size > Math.min(maxBytes, 1.5 * 1048576)) {
+                busy = true;
+                const small = await shrink(file);
+                busy = false;
+                if (small && small.size <= maxBytes && setFile(small)) file = small;
+                else if (!okType) { input.value = ''; return showError('الملف لازم يكون صورة (JPG أو PNG أو WEBP).'); }
+            }
+            if (file.size > maxBytes) {
+                input.value = '';
+                return showError('حجم الصورة أكبر من ' + (maxBytes / 1048576).toFixed(1).replace(/\.0$/, '') + ' ميجا. اختار صورة أصغر أو سكرين شوت.');
+            }
+            preview.src = URL.createObjectURL(file);
+            preview.hidden = false;
+        });
+
+        form.addEventListener('submit', (e) => { if (busy) e.preventDefault(); });
+    }
 })();

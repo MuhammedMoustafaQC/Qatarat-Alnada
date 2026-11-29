@@ -368,6 +368,23 @@ function site_checkout(): never
         if (mb_strlen($data['address']) < 5) $errors['address'] = 'اكتب العنوان بالتفصيل.';
         if (!isset(payment_methods()[$data['payment_method']])) $data['payment_method'] = 'cod';
 
+        // صورة التحويل: بتتحفظ أول ما توصل، علشان لو فيه غلط في حقل تاني العميل ميرفعهاش تاني
+        $transfer = is_transfer_payment($data['payment_method']);
+        $proof = $_SESSION['checkout_proof'] ?? null;
+        if ($proof && !payment_proof_path($proof)) $proof = null;
+        if ($transfer) {
+            try {
+                if ($new = save_payment_proof($_FILES['payment_proof'] ?? null)) {
+                    delete_payment_proof($proof);
+                    $proof = $new;
+                }
+            } catch (RuntimeException $ex) {
+                $errors['payment_proof'] = $ex->getMessage();
+            }
+            if (!$proof && !isset($errors['payment_proof'])) $errors['payment_proof'] = 'ارفع صورة التحويل علشان نقدر نأكد الدفع.';
+        }
+        if ($proof) $_SESSION['checkout_proof'] = $proof; else unset($_SESSION['checkout_proof']);
+
         if (!$errors) {
             $pdo = db();
             $pdo->beginTransaction();
@@ -381,12 +398,13 @@ function site_checkout(): never
                 } while (val('SELECT COUNT(*) FROM orders WHERE code = ?', [$code]));
 
                 $orderId = insert('orders', $data + [
-                    'code'        => $code,
-                    'customer_id' => $c['id'] ?? null,
-                    'subtotal'    => $cart['subtotal'],
-                    'shipping'    => $cart['shipping'],
-                    'total'       => $cart['total'],
-                    'status'      => 'new',
+                    'code'          => $code,
+                    'customer_id'   => $c['id'] ?? null,
+                    'subtotal'      => $cart['subtotal'],
+                    'shipping'      => $cart['shipping'],
+                    'total'         => $cart['total'],
+                    'status'        => 'new',
+                    'payment_proof' => $transfer ? attach_payment_proof($proof, $code) : null,
                 ]);
                 foreach ($cart['items'] as $it) {
                     insert('order_items', [
@@ -409,6 +427,8 @@ function site_checkout(): never
                 flash('error', $ex->getMessage());
                 redirect('/cart');
             }
+            if (!$transfer) delete_payment_proof($proof); // صورة اترفعت وبعدين العميل غيّر لطريقة تانية
+            unset($_SESSION['checkout_proof']);
             cart_clear();
             $_SESSION['my_orders'][] = $code;
             redirect('/order/' . $code);
@@ -422,7 +442,14 @@ function site_checkout(): never
         'city'          => $c['city'] ?? '',
         'address'       => $c['address'] ?? '',
     ];
-    render('site/checkout', ['title' => 'إتمام الطلب', 'cart' => $cart, 'errors' => $errors, 'form' => $form]);
+    render('site/checkout', [
+        'title'     => 'إتمام الطلب',
+        'cart'      => $cart,
+        'errors'    => $errors,
+        'form'      => $form,
+        'proofKept' => (bool)payment_proof_path($_SESSION['checkout_proof'] ?? null),
+        'maxUpload' => max_upload_bytes(),
+    ]);
 }
 
 function load_order(string $code): ?array

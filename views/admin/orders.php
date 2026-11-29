@@ -27,7 +27,7 @@
                     <td><?= e($o['governorate']) ?><br><small class="muted"><?= e($o['city']) ?></small></td>
                     <td><?= (int)$o['items_count'] ?></td>
                     <td><b><?= money($o['total']) ?></b></td>
-                    <td><small><?= e(payment_methods()[$o['payment_method']] ?? ($o['payment_method'] === 'wallet' ? 'محفظة' : 'عند الاستلام')) ?></small></td>
+                    <td><small><?= e(payment_label($o['payment_method'])) ?></small><?php if ($o['payment_proof']): ?><br><small class="badge badge-info" title="العميل رفع صورة التحويل">صورة التحويل</small><?php endif; ?></td>
                     <td><?= status_badge($o['status'], order_statuses()) ?></td>
                     <td><small><?= e(ar_date($o['created_at'])) ?></small></td>
                 </tr>

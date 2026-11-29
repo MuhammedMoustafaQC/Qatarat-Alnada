@@ -788,6 +788,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pay-option span { display: flex; flex-direction: column; }
 .pay-option b { color: var(--ink); font-weight: 600; }
 .pay-option small { color: var(--muted); }
+.pay-option small b { font-weight: 700; }
+.pay-proof { margin-top: 12px; padding: 16px 18px; border: 1px dashed var(--line-2); border-radius: 14px; background: var(--mist); }
+.pay-proof .field input[type="file"] { height: auto; padding: 12px 14px; background: var(--paper); cursor: pointer; }
+.pay-proof .ok { display: flex; align-items: center; gap: 6px; font-weight: 500; font-size: .85rem; }
+.pay-proof .ok[hidden], .pay-proof .field-err[hidden] { display: none; }
+.pay-proof-preview { display: block; max-width: 100%; max-height: 240px; margin-top: 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--paper); }
+.pay-proof-preview[hidden] { display: none; }
 .auth-card { max-width: 460px; margin: 8px auto; padding: 40px 36px; }
 .auth-card .form-grid { grid-template-columns: 1fr; }
 .auth-alt { text-align: center; margin-top: 18px; color: var(--muted); }

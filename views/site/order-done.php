@@ -5,8 +5,10 @@
         <h1>شكراً يا <?= e(explode(' ', $order['customer_name'])[0]) ?>، طلبك وصلنا!</h1>
         <p class="lead">رقم طلبك: <b class="order-code" dir="ltr"><?= e($order['code']) ?></b></p>
         <p>هيتواصل معاك فريق <?= e(setting('site_name')) ?> على رقم <b dir="ltr"><?= e($order['phone']) ?></b> لتأكيد الطلب وميعاد التوصيل.</p>
-        <?php if ($order['payment_method'] === 'wallet'): ?>
-            <div class="alert alert-info">حوّل مبلغ <b><?= money($order['total']) ?></b> على رقم <b dir="ltr"><?= e(setting('wallet_number')) ?></b> وابعت صورة التحويل على واتساب مع رقم الطلب.</div>
+        <?php if (is_transfer_payment($order['payment_method']) && $order['payment_proof']): ?>
+            <div class="alert alert-info">استلمنا صورة تحويل <b><?= money($order['total']) ?></b> بـ<?= e(payment_label($order['payment_method'])) ?>. هنراجع التحويل ونأكد طلبك.</div>
+        <?php elseif (is_transfer_payment($order['payment_method'])): ?>
+            <div class="alert alert-info">حوّل مبلغ <b><?= money($order['total']) ?></b> على رقم <b dir="ltr"><?= e(payment_account($order['payment_method'])) ?></b> وابعت صورة التحويل على واتساب مع رقم الطلب.</div>
         <?php endif; ?>
         <div class="table-wrap">
         <table class="table">

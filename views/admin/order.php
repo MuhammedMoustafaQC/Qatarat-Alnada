@@ -57,9 +57,23 @@
                 <?php if ($o['phone2']): ?><dt>موبايل إضافي</dt><dd><a href="<?= e(tel_link($o['phone2'])) ?>" dir="ltr"><?= e($o['phone2']) ?></a></dd><?php endif; ?>
                 <dt>المحافظة</dt><dd><?= e($o['governorate']) ?> — <?= e($o['city']) ?></dd>
                 <dt>العنوان</dt><dd><?= e($o['address']) ?></dd>
-                <dt>الدفع</dt><dd><?= $o['payment_method'] === 'wallet' ? 'فودافون كاش / إنستاباي' : 'الدفع عند الاستلام' ?></dd>
+                <dt>الدفع</dt><dd><?= e(payment_label($o['payment_method'])) ?></dd>
             </dl>
         </section>
+        <?php if (is_transfer_payment($o['payment_method'])): $proofUrl = url('/admin/orders/' . $o['id'] . '/proof'); ?>
+        <section class="panel no-print" id="payment-proof">
+            <h2>إثبات الدفع <small class="muted">(<?= e(payment_label($o['payment_method'])) ?>)</small></h2>
+            <?php if (payment_proof_path($o['payment_proof'])): ?>
+                <a href="<?= $proofUrl ?>" target="_blank" rel="noopener" class="proof-link" title="فتح الصورة بالحجم الكامل">
+                    <img src="<?= $proofUrl ?>" alt="صورة تحويل طلب <?= e($o['code']) ?>" class="proof-img">
+                </a>
+                <p class="muted small">راجع إن المبلغ <b><?= money($o['total']) ?></b> وصل <?= $o['payment_method'] === 'instapay' ? 'حساب إنستاباي' : 'محفظة فودافون كاش' ?>، وبعدين غيّر حالة الطلب لـ «<?= e(order_statuses()['confirmed'][0]) ?>».</p>
+                <a href="<?= $proofUrl ?>" target="_blank" rel="noopener" class="btn btn-light btn-sm btn-block"><?= icon('eye', 16) ?> فتح الصورة بالحجم الكامل</a>
+            <?php else: ?>
+                <p class="muted">مفيش صورة تحويل للطلب ده.<?= $o['payment_proof'] ? '' : ' الطلب اتعمل قبل ما رفع الصورة يتضاف، أو العميل بعتها على واتساب.' ?></p>
+            <?php endif; ?>
+        </section>
+        <?php endif; ?>
         <section class="panel no-print">
             <h2>تحديث حالة الطلب</h2>
             <form action="<?= url('/admin/orders/' . $o['id'] . '/status') ?>" method="post" class="form">

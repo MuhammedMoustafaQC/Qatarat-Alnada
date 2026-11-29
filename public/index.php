@@ -75,6 +75,7 @@ $routes = [
     ['POST',     '/admin/brands/{id}/delete',   'admin_brand_delete'],
     ['GET',      '/admin/orders',               'admin_orders'],
     ['GET',      '/admin/orders/{id}',          'admin_order'],
+    ['GET',      '/admin/orders/{id}/proof',    'admin_order_proof'],
     ['POST',     '/admin/orders/{id}/status',   'admin_order_status'],
     ['POST',     '/admin/orders/{id}/delete',   'admin_order_delete'],
     ['GET',      '/admin/customers',            'admin_customers'],
